@@ -1,0 +1,9 @@
+fastapi
+uvicorn
+streamlit
+pydantic
+pytest
+httpx
+pandas
+plotly
+python-multipart
