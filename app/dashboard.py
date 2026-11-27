@@ -23,33 +23,42 @@ if _PROJECT_ROOT not in sys.path:
 import streamlit as st
 
 from app.dashboard_data import (
+    COMPARISON_DISCLAIMER,
     FULL_DISCLAIMER,
     SHORT_DISCLAIMER,
     ScanBundle,
+    build_comparison_frame,
     build_findings_frame,
     build_metrics_frame,
     build_overview,
     build_results_frame,
     format_rate,
+    load_history,
+    risk_comparison_figure,
     risk_distribution_figure,
     risk_level_counts,
-    run_scan_bundle,
+    run_and_save_scan_bundle,
+    suggest_scan_id,
 )
+from app.database import DuplicateScanError
 from app.reports.generator import generate_all_reports, sanitize_filename
 
 st.set_page_config(
     page_title="AgentShield Research", page_icon=None, layout="wide"
 )
 
-if "history" not in st.session_state:
-    st.session_state["history"] = []
-if "scan_counter" not in st.session_state:
-    st.session_state["scan_counter"] = 0
+
+def _history() -> list[ScanBundle]:
+    """Load persisted scan history, tolerating database errors."""
+    try:
+        return load_history()
+    except Exception as exc:
+        st.error(f"Could not load scan history: {exc}")
+        return []
 
 
-def _current_bundle() -> ScanBundle | None:
-    """Return the selected scan bundle, if any scan has run."""
-    history: list = st.session_state["history"]
+def _current_bundle(history: list[ScanBundle]) -> ScanBundle | None:
+    """Return the selected scan bundle, if any scan exists."""
     if not history:
         return None
     selected = st.session_state.get("selected_scan")
@@ -66,20 +75,29 @@ with st.sidebar:
     if st.button("Run Scan", type="primary"):
         with st.spinner("Running security scan..."):
             try:
-                st.session_state["scan_counter"] += 1
-                default_id = (
-                    f"scan-{st.session_state['scan_counter']:03d}"
+                bundle = run_and_save_scan_bundle(
+                    scan_id.strip()
+                    or suggest_scan_id(
+                        [
+                            item.result.scan.scan_id
+                            for item in _history()
+                        ]
+                    )
                 )
-                bundle = run_scan_bundle(scan_id.strip() or default_id)
+            except DuplicateScanError as exc:
+                st.error(str(exc))
             except Exception as exc:
                 st.error(f"Scan failed: {exc}")
             else:
-                st.session_state["history"].append(bundle)
                 st.session_state["selected_scan"] = (
                     bundle.result.scan.scan_id
                 )
-                st.success(f"Scan {bundle.result.scan.scan_id} completed.")
-    history_ids = [item.result.scan.scan_id for item in st.session_state["history"]]
+                st.success(
+                    f"Scan {bundle.result.scan.scan_id} completed "
+                    "and saved."
+                )
+                st.rerun()
+    history_ids = [item.result.scan.scan_id for item in _history()]
     if history_ids:
         st.selectbox("View scan", options=history_ids, key="selected_scan")
     st.divider()
@@ -88,9 +106,13 @@ with st.sidebar:
 st.title("AgentShield Research")
 st.caption("Evidence-based security testing for AI agents (mock evaluation)")
 
-bundle = _current_bundle()
+history = _history()
+bundle = _current_bundle(history)
 if bundle is None:
-    st.info("No scan yet. Click **Run Scan** in the sidebar to start.")
+    st.info(
+        "No scans stored yet. Click **Run Scan** in the sidebar to run "
+        "and persist your first mock evaluation."
+    )
     st.header("Evaluation Disclaimer")
     st.warning(FULL_DISCLAIMER)
     st.stop()
@@ -100,7 +122,7 @@ metrics = bundle.metrics
 
 st.header("1. Security Overview")
 total_col, scen_col, risk_col, level_col = st.columns(4)
-total_col.metric("Total scans", len(st.session_state["history"]))
+total_col.metric("Total scans", len(history))
 scen_col.metric("Total scenarios", overview["total_scenarios"])
 risk_col.metric("Overall risk", f"{overview['overall_risk']:.1f} / 100")
 level_col.metric("Risk classification", overview["risk_level"].upper())
@@ -177,5 +199,15 @@ dl_cols[2].download_button(
     mime="text/html",
 )
 
-st.header("7. Evaluation Disclaimer")
+st.header("7. Historical Risk Comparison")
+st.caption(COMPARISON_DISCLAIMER)
+if len(history) < 2:
+    st.info("Run at least two scans to compare historical risk.")
+else:
+    st.dataframe(build_comparison_frame(history), use_container_width=True)
+    st.plotly_chart(
+        risk_comparison_figure(history), use_container_width=True
+    )
+
+st.header("8. Evaluation Disclaimer")
 st.warning(FULL_DISCLAIMER)

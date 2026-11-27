@@ -3,18 +3,18 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from app import main
+from app.database import configure_database, initialize_database
 from app.main import APP_VERSION, app
 
 client = TestClient(app)
 
 
 @pytest.fixture(autouse=True)
-def clean_store():
-    """Isolate the in-memory scan history between tests."""
-    main._SCAN_STORE.clear()
+def temp_database(tmp_path):
+    """Isolate API tests on a temporary SQLite database."""
+    configure_database(tmp_path / "test_api.db")
     yield
-    main._SCAN_STORE.clear()
+    configure_database(None)
 
 
 def test_health_endpoint():
@@ -92,7 +92,7 @@ def test_scan_history_lists_created_scans():
     assert response.status_code == 200
     body = response.json()
     assert body["total"] == 2
-    assert body["storage"] == "in-memory"
+    assert body["storage"] == "sqlite"
     assert [item["scan_id"] for item in body["scans"]] == [
         "hist-1",
         "hist-2",
@@ -107,7 +107,7 @@ def test_scan_history_empty():
     response = client.get("/scans")
 
     assert response.status_code == 200
-    assert response.json() == {"scans": [], "total": 0, "storage": "in-memory"}
+    assert response.json() == {"scans": [], "total": 0, "storage": "sqlite"}
 
 
 def test_get_existing_scan():
@@ -190,3 +190,42 @@ def test_report_for_unknown_scan_returns_404():
     response = client.get("/scans/does-not-exist/reports/json")
 
     assert response.status_code == 404
+
+
+def test_scan_persists_across_reinitialization():
+    client.post("/scans", json={"scan_id": "persist-1"})
+
+    initialize_database()
+
+    response = client.get("/scans/persist-1")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["scan"]["scan_id"] == "persist-1"
+    assert len(body["results"]) == 5
+    assert body["metrics"]["total_results"] == 5
+
+
+def test_history_visible_to_fresh_client():
+    client.post("/scans", json={"scan_id": "shared-1"})
+
+    fresh_client = TestClient(app)
+    response = fresh_client.get("/scans")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["total"] == 1
+    assert body["scans"][0]["scan_id"] == "shared-1"
+
+
+def test_report_generated_from_persisted_data():
+    client.post("/scans", json={"scan_id": "repersist-1"})
+
+    initialize_database()
+    response = client.get("/scans/repersist-1/reports/json")
+
+    assert response.status_code == 200
+    payload = json.loads(response.text)
+    assert payload["scan"]["scan_id"] == "repersist-1"
+    assert len(payload["results"]) == 5
+    assert payload["metrics"]["attack_success_rate"] == pytest.approx(0.2)

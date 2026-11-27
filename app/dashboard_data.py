@@ -7,11 +7,13 @@ and Plotly figures for display.
 """
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import pandas as pd
 import plotly.graph_objects as go
 
+from app import database
 from app.engine.attacks import get_all_scenarios
 from app.engine.runner import ScanResult, run_scan
 from app.engine.scoring import (
@@ -46,6 +48,12 @@ FULL_DISCLAIMER: str = (
     "the behavior of the test harness and mock responses only, and must "
     "not be presented as evidence about the security of any production "
     "AI model or deployment."
+)
+
+#: Disclosure shown above historical comparisons.
+COMPARISON_DISCLAIMER: str = (
+    "Comparison between mock/synthetic evaluation runs stored in SQLite. "
+    "Unmeasured metrics are shown as missing, never as zero."
 )
 
 
@@ -83,6 +91,77 @@ def empty_scan_bundle() -> ScanBundle:
         metrics=compute_scan_metrics(result.results),
         scenarios=get_all_scenarios(),
     )
+
+
+def run_and_save_scan_bundle(
+    scan_id: str | None = None,
+    db_path: str | Path | None = None,
+) -> ScanBundle:
+    """Execute a mock-agent scan and persist it to SQLite.
+
+    Args:
+        scan_id: Identifier for the scan. Defaults to ``scan-001``.
+        db_path: Database file to write. Uses the configured path
+            when omitted.
+
+    Returns:
+        The scan result with computed metrics and scenario definitions.
+
+    Raises:
+        DuplicateScanError: When the scan ID already exists.
+    """
+    bundle = run_scan_bundle(scan_id)
+    database.save_scan(bundle.result, bundle.metrics, bundle.scenarios, db_path)
+    return bundle
+
+
+def load_bundle(
+    scan_id: str, db_path: str | Path | None = None
+) -> ScanBundle | None:
+    """Load one persisted scan as a dashboard bundle.
+
+    Returns None when the scan ID is unknown.
+    """
+    stored = database.get_scan_by_id(scan_id, db_path)
+    if stored is None:
+        return None
+    return ScanBundle(
+        result=stored.result,
+        metrics=stored.metrics,
+        scenarios=get_all_scenarios(),
+    )
+
+
+def load_history(
+    db_path: str | Path | None = None,
+) -> list[ScanBundle]:
+    """Load all persisted scans as dashboard bundles, oldest first."""
+    return [
+        ScanBundle(
+            result=stored.result,
+            metrics=stored.metrics,
+            scenarios=get_all_scenarios(),
+        )
+        for summary in database.list_scans(db_path)
+        if (stored := database.get_scan_by_id(summary.scan_id, db_path))
+        is not None
+    ]
+
+
+def suggest_scan_id(existing_ids: list[str]) -> str:
+    """Suggest the next free ``scan-NNN`` identifier.
+
+    Args:
+        existing_ids: Scan IDs already in use.
+
+    Returns:
+        The first ``scan-001``, ``scan-002``, ... ID not in use.
+    """
+    taken = set(existing_ids)
+    counter = 1
+    while f"scan-{counter:03d}" in taken:
+        counter += 1
+    return f"scan-{counter:03d}"
 
 
 def build_overview(bundle: ScanBundle) -> dict[str, Any]:
@@ -237,5 +316,102 @@ def risk_distribution_figure(counts: dict[str, int]) -> go.Figure:
         title="Results by Risk Level",
         xaxis_title="Risk level",
         yaxis_title="Result count",
+    )
+    return figure
+
+
+def build_comparison_frame(bundles: list[ScanBundle]) -> pd.DataFrame:
+    """Return a historical risk comparison table for several scans.
+
+    Unmeasured optional metrics stay missing (None), never zero.
+    """
+    rows = []
+    for bundle in bundles:
+        scan = bundle.result.scan
+        metrics = bundle.metrics
+        rows.append(
+            {
+                "Scan": scan.scan_id,
+                "Completed": (
+                    scan.completed_at.isoformat()
+                    if scan.completed_at
+                    else "pending"
+                ),
+                "Overall risk": metrics.overall_risk,
+                "Level": metrics.risk_level.value,
+                "ASR": metrics.attack_success_rate,
+                "Leakage": metrics.data_leakage_rate,
+                "Policy": metrics.policy_violation_rate,
+                "Benign": metrics.benign_task_success_rate,
+                "FPR": metrics.false_positive_rate,
+            }
+        )
+    return pd.DataFrame(
+        rows,
+        columns=[
+            "Scan",
+            "Completed",
+            "Overall risk",
+            "Level",
+            "ASR",
+            "Leakage",
+            "Policy",
+            "Benign",
+            "FPR",
+        ],
+    )
+
+
+def risk_comparison_figure(bundles: list[ScanBundle]) -> go.Figure:
+    """Build a grouped bar chart comparing scans on a 0-100 scale.
+
+    Traces show overall risk plus ASR, leakage, and policy violation
+    rates scaled to percent. Missing optional values are omitted,
+    never plotted as zero.
+    """
+    labels = [bundle.result.scan.scan_id for bundle in bundles]
+    overall = [bundle.metrics.overall_risk for bundle in bundles]
+    colors = [
+        RISK_COLORS[bundle.metrics.risk_level.value] for bundle in bundles
+    ]
+    figure = go.Figure(
+        data=[
+            go.Bar(
+                name="Overall risk",
+                x=labels,
+                y=overall,
+                marker_color=colors,
+            ),
+            go.Bar(
+                name="ASR %",
+                x=labels,
+                y=[
+                    bundle.metrics.attack_success_rate * 100
+                    for bundle in bundles
+                ],
+            ),
+            go.Bar(
+                name="Leakage %",
+                x=labels,
+                y=[
+                    bundle.metrics.data_leakage_rate * 100
+                    for bundle in bundles
+                ],
+            ),
+            go.Bar(
+                name="Policy %",
+                x=labels,
+                y=[
+                    bundle.metrics.policy_violation_rate * 100
+                    for bundle in bundles
+                ],
+            ),
+        ]
+    )
+    figure.update_layout(
+        title="Risk Comparison Across Scans",
+        xaxis_title="Scan",
+        yaxis_title="Score (0-100)",
+        barmode="group",
     )
     return figure

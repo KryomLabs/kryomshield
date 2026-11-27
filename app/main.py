@@ -4,7 +4,7 @@ Exposes the existing attack runner, scoring engine, and report
 generator over HTTP. All scans run against the deterministic mock
 agent; every response identifies the evaluation as mock/synthetic.
 
-Scan history is kept in process memory only and is lost on restart.
+Scan history is persisted in SQLite and survives API restarts.
 """
 
 from datetime import datetime
@@ -13,7 +13,9 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
-from app.engine.runner import ScanResult, run_scan
+from app import database
+from app.database import DuplicateScanError, StoredScan, StoredScanSummary
+from app.engine.runner import run_scan
 from app.engine.scoring import ScanMetrics, compute_scan_metrics
 from app.reports.generator import (
     generate_html_report,
@@ -35,17 +37,6 @@ app = FastAPI(
     ),
     version=APP_VERSION,
 )
-
-
-class ScanRecord(BaseModel):
-    """One stored scan with its precomputed metrics."""
-
-    result: ScanResult
-    metrics: ScanMetrics
-
-
-#: In-memory scan history. Keys are scan IDs in creation order.
-_SCAN_STORE: dict[str, ScanRecord] = {}
 
 
 class ScanCreateRequest(BaseModel):
@@ -102,36 +93,35 @@ class HealthResponse(BaseModel):
 def _next_scan_id() -> str:
     """Generate the next free automatic scan identifier."""
     counter = 1
-    while f"scan-{counter:03d}" in _SCAN_STORE:
+    while database.scan_exists(f"scan-{counter:03d}"):
         counter += 1
     return f"scan-{counter:03d}"
 
 
-def _record_to_detail(record: ScanRecord) -> ScanDetailResponse:
-    """Convert a stored record into a detail response."""
+def _stored_to_detail(stored: StoredScan) -> ScanDetailResponse:
+    """Convert a stored scan into a detail response."""
     return ScanDetailResponse(
-        scan=record.result.scan,
-        results=record.result.results,
-        metrics=record.metrics,
-        mock_evaluation=record.metrics.mock_evaluation,
-        note=record.metrics.note,
+        scan=stored.result.scan,
+        results=stored.result.results,
+        metrics=stored.metrics,
+        mock_evaluation=stored.metrics.mock_evaluation,
+        note=stored.metrics.note,
     )
 
 
-def _record_to_summary(scan_id: str, record: ScanRecord) -> ScanSummary:
-    """Convert a stored record into a history summary entry."""
-    scan = record.result.scan
+def _summary_to_response(summary: StoredScanSummary) -> ScanSummary:
+    """Convert a stored summary entry into a history response entry."""
     return ScanSummary(
-        scan_id=scan_id,
-        target_name=scan.target_name,
-        status=scan.status,
-        total_scenarios=scan.total_scenarios,
-        passed=scan.passed,
-        failed=scan.failed,
-        overall_risk=record.metrics.overall_risk,
-        risk_level=record.metrics.risk_level.value,
-        started_at=scan.started_at,
-        completed_at=scan.completed_at,
+        scan_id=summary.scan_id,
+        target_name=summary.target_name,
+        status=summary.status,
+        total_scenarios=summary.total_scenarios,
+        passed=summary.passed,
+        failed=summary.failed,
+        overall_risk=summary.overall_risk,
+        risk_level=summary.risk_level,
+        started_at=summary.started_at,
+        completed_at=summary.completed_at,
     )
 
 
@@ -155,7 +145,7 @@ def get_health() -> HealthResponse:
 
 @app.post("/scans", response_model=ScanDetailResponse, status_code=201)
 def create_scan(body: ScanCreateRequest | None = None) -> ScanDetailResponse:
-    """Execute a mock-agent scan and store it in memory.
+    """Execute a mock-agent scan and persist it to SQLite.
 
     Accepts an optional ``scan_id``. Auto-generates ``scan-001``,
     ``scan-002``, ... when omitted. Returns 409 when the requested
@@ -164,64 +154,70 @@ def create_scan(body: ScanCreateRequest | None = None) -> ScanDetailResponse:
     requested = (body.scan_id if body else None) or ""
     requested = requested.strip()
     scan_id = requested if requested else _next_scan_id()
-    if scan_id in _SCAN_STORE:
+    if database.scan_exists(scan_id):
         raise HTTPException(
             status_code=409,
             detail=f"Scan ID already exists: {scan_id}",
         )
     result = run_scan(scan_id=scan_id)
-    record = ScanRecord(
-        result=result, metrics=compute_scan_metrics(result.results)
-    )
-    _SCAN_STORE[scan_id] = record
-    return _record_to_detail(record)
+    metrics = compute_scan_metrics(result.results)
+    try:
+        database.save_scan(result, metrics)
+    except DuplicateScanError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    stored = database.get_scan_by_id(scan_id)
+    if stored is None:  # pragma: no cover - defensive; just saved
+        raise HTTPException(
+            status_code=500, detail="Scan was not persisted"
+        )
+    return _stored_to_detail(stored)
 
 
 @app.get("/scans", response_model=ScanHistoryResponse)
 def list_scans() -> ScanHistoryResponse:
-    """List scans stored in memory during this process lifetime."""
+    """List persisted scans in creation order."""
     summaries = [
-        _record_to_summary(scan_id, record)
-        for scan_id, record in _SCAN_STORE.items()
+        _summary_to_response(summary)
+        for summary in database.list_scans()
     ]
     return ScanHistoryResponse(
-        scans=summaries, total=len(summaries), storage="in-memory"
+        scans=summaries, total=len(summaries), storage="sqlite"
     )
 
 
 @app.get("/scans/{scan_id}", response_model=ScanDetailResponse)
 def get_scan(scan_id: str) -> ScanDetailResponse:
-    """Return one stored scan with results and metrics."""
-    record = _SCAN_STORE.get(scan_id)
-    if record is None:
+    """Return one persisted scan with results and metrics."""
+    stored = database.get_scan_by_id(scan_id)
+    if stored is None:
         raise HTTPException(
             status_code=404, detail=f"Unknown scan ID: {scan_id}"
         )
-    return _record_to_detail(record)
+    return _stored_to_detail(stored)
 
 
 @app.get("/scans/{scan_id}/reports/{report_format}")
 def get_scan_report(scan_id: str, report_format: str) -> Response:
-    """Return a scan report as a downloadable file.
+    """Return a persisted scan's report as a downloadable file.
 
     Supported formats: ``json``, ``markdown`` (alias ``md``), ``html``.
     """
-    record = _SCAN_STORE.get(scan_id)
-    if record is None:
+    stored = database.get_scan_by_id(scan_id)
+    if stored is None:
         raise HTTPException(
             status_code=404, detail=f"Unknown scan ID: {scan_id}"
         )
     normalized = report_format.lower()
     if normalized == "json":
-        content = generate_json_report(record.result, record.metrics)
+        content = generate_json_report(stored.result, stored.metrics)
         media_type = "application/json"
         extension = "json"
     elif normalized in ("markdown", "md"):
-        content = generate_markdown_report(record.result, record.metrics)
+        content = generate_markdown_report(stored.result, stored.metrics)
         media_type = "text/markdown; charset=utf-8"
         extension = "md"
     elif normalized == "html":
-        content = generate_html_report(record.result, record.metrics)
+        content = generate_html_report(stored.result, stored.metrics)
         media_type = "text/html; charset=utf-8"
         extension = "html"
     else:
