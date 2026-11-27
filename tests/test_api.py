@@ -3,6 +3,7 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
+from app import security
 from app.database import configure_database, initialize_database
 from app.main import APP_VERSION, app
 
@@ -10,11 +11,26 @@ client = TestClient(app)
 
 
 @pytest.fixture(autouse=True)
-def temp_database(tmp_path):
-    """Isolate API tests on a temporary SQLite database."""
+def temp_database(tmp_path, monkeypatch):
+    """Isolate API tests on a temporary SQLite database.
+
+    Clears Phase 10 security overrides so legacy API expectations
+    run with authentication disabled (local-dev default) and fresh
+    rate-limit counters, regardless of ambient environment.
+    """
+    monkeypatch.delenv("AGENTSHIELD_API_KEY", raising=False)
+    monkeypatch.setenv("AGENTSHIELD_ENV", "test")
+    monkeypatch.delenv("AGENTSHIELD_DISABLE_AUTH", raising=False)
+    monkeypatch.delenv("AGENTSHIELD_MAX_BODY_BYTES", raising=False)
+    monkeypatch.delenv("AGENTSHIELD_RATE_LIMIT_REQUESTS", raising=False)
+    monkeypatch.delenv("AGENTSHIELD_RATE_LIMIT_WINDOW_SECONDS", raising=False)
+    security.reset_rate_limiter()
+    security.reset_auth_warning()
     configure_database(tmp_path / "test_api.db")
     yield
     configure_database(None)
+    security.reset_rate_limiter()
+    security.reset_auth_warning()
 
 
 def test_health_endpoint():

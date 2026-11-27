@@ -35,6 +35,15 @@ evaluating the security and reliability of tool-using AI agents.
 
 Early development — Day 1 of a 30-day build plan.
 
+## Security (Phase 10)
+
+Local API hardening with API-key auth (`X-API-Key` /
+`AGENTSHIELD_API_KEY`, `/health` open), request limits (`413`/`429`),
+safe errors, security headers, redaction, and an append-only SQLite
+audit log. See [docs/SECURITY.md](docs/SECURITY.md) for PowerShell
+setup, dev-vs-production config, and limitations. Not a
+production-ready claim.
+
 ## Disclaimer
 
 This project is intended for authorized security testing

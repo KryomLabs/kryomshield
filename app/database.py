@@ -1,9 +1,10 @@
 """SQLite persistence layer for AgentShield Research.
 
-Stores completed scans, per-scenario results, and metrics using the
-standard-library :mod:`sqlite3` module. All SQL uses parameterized
-queries; connections are short-lived (open per operation) with foreign
-keys enforced and transactions committed atomically.
+Stores completed scans, per-scenario results, metrics, and a
+security audit log using the standard-library :mod:`sqlite3`
+module. All SQL uses parameterized queries; connections are
+short-lived (open per operation) with foreign keys enforced and
+transactions committed atomically.
 
 Tables:
 
@@ -15,6 +16,10 @@ Tables:
   are stored as JSON text; harness error markers are extracted into a
   dedicated column.
 - ``scan_metrics``: one row per scan with the computed benchmark rates.
+- ``audit_log``: append-only security events (scan creation,
+  retrieval, report downloads, authentication failures). Details are
+  redacted before storage; no API endpoint can modify or delete
+  history.
 
 The default database is ``data/agentshield.db`` under the project root.
 Tests must use :func:`configure_database` with a temporary path so the
@@ -26,13 +31,14 @@ import os
 import sqlite3
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Iterator
 
 from app.engine.attacks import get_all_scenarios
 from app.engine.runner import ScanResult
 from app.engine.scoring import ERROR_EVIDENCE_PREFIX, RiskLevel, ScanMetrics
+from app.redaction import redact_dict
 from app.schemas import AttackResult, Finding, ScanRun, Scenario
 
 #: Project root, resolved from this file's location.
@@ -74,6 +80,19 @@ class StoredScanSummary:
     risk_level: str
     started_at: datetime
     completed_at: datetime | None
+
+
+@dataclass(frozen=True)
+class AuditEvent:
+    """One append-only security audit event."""
+
+    event_id: int
+    timestamp_utc: str
+    event_type: str
+    scan_id: str | None
+    actor: str
+    outcome: str
+    details: dict[str, Any]
 
 
 def configure_database(path: str | Path | None) -> None:
@@ -180,6 +199,29 @@ _SCHEMA_STATEMENTS: tuple[str, ...] = (
     CREATE INDEX IF NOT EXISTS idx_scan_results_scan_id
     ON scan_results(scan_id)
     """,
+    """
+    CREATE TABLE IF NOT EXISTS audit_log (
+        event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+        timestamp_utc TEXT NOT NULL,
+        event_type TEXT NOT NULL,
+        scan_id TEXT,
+        actor TEXT NOT NULL,
+        outcome TEXT NOT NULL,
+        details_json TEXT NOT NULL DEFAULT '{}'
+    )
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_audit_log_event_type
+    ON audit_log(event_type)
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_audit_log_scan_id
+    ON audit_log(scan_id)
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_audit_log_timestamp
+    ON audit_log(timestamp_utc)
+    """,
 )
 
 
@@ -265,6 +307,9 @@ def initialize_database(db_path: str | Path | None = None) -> Path:
     Never deletes or overwrites stored data. Databases created with
     the legacy ``result_id``-only primary key are migrated to the
     composite ``(scan_id, result_id)`` key with all rows preserved.
+    Databases predating Phase 10 gain the append-only ``audit_log``
+    table via ``CREATE TABLE IF NOT EXISTS``; existing scans,
+    results, and metrics are left untouched.
 
     Args:
         db_path: Database file to initialize. Uses the configured
@@ -595,7 +640,8 @@ def delete_scan(
     """Delete one scan and its results/metrics via cascade.
 
     Only the named scan ID is affected. Returns True when a scan
-    was deleted, False when the ID was unknown.
+    was deleted, False when the ID was unknown. Audit history is
+    never deleted: ``audit_log`` rows survive scan deletion.
     """
     resolved = _resolve_db_path(db_path)
     initialize_database(resolved)
@@ -604,3 +650,129 @@ def delete_scan(
             "DELETE FROM scans WHERE scan_id = ?", (scan_id,)
         )
         return cursor.rowcount > 0
+
+
+def _row_to_audit_event(row: sqlite3.Row) -> AuditEvent:
+    """Rebuild an AuditEvent from an audit_log row."""
+    return AuditEvent(
+        event_id=row["event_id"],
+        timestamp_utc=row["timestamp_utc"],
+        event_type=row["event_type"],
+        scan_id=row["scan_id"],
+        actor=row["actor"],
+        outcome=row["outcome"],
+        details=_load_json_dict(row["details_json"]),
+    )
+
+
+def log_audit_event(
+    event_type: str,
+    outcome: str,
+    actor: str = "api_client",
+    scan_id: str | None = None,
+    details: dict[str, Any] | None = None,
+    db_path: str | Path | None = None,
+) -> int:
+    """Append one redacted security event to the audit log.
+
+    Args:
+        event_type: Machine-readable type, e.g. ``scan.created``,
+            ``scan.retrieved``, ``report.download``, ``auth.failure``.
+        outcome: ``success``, ``failure``, or ``denied``.
+        actor: Non-secret actor label (``api_client``, ``local_dev``,
+            ``anonymous``). Never pass an API key here.
+        scan_id: Related scan ID, or None.
+        details: Extra context. Redacted before storage; API keys,
+            passwords, secrets, emails, and synthetic secrets are
+            replaced with placeholders. Original dict is not mutated.
+        db_path: Database file. Uses the configured path when omitted.
+
+    Returns:
+        The new ``event_id``.
+
+    Raises:
+        ValueError: When ``event_type`` or ``outcome`` is empty.
+    """
+    if not event_type or not event_type.strip():
+        raise ValueError("event_type must be non-empty")
+    if not outcome or not outcome.strip():
+        raise ValueError("outcome must be non-empty")
+    resolved = _resolve_db_path(db_path)
+    initialize_database(resolved)
+    timestamp = datetime.now(UTC).isoformat()
+    redacted = redact_dict(details or {})
+    payload = _dump_json(redacted)
+    with _connect(resolved) as connection:
+        cursor = connection.execute(
+            """
+            INSERT INTO audit_log (
+                timestamp_utc, event_type, scan_id,
+                actor, outcome, details_json
+            ) VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                timestamp,
+                event_type.strip()[:100],
+                scan_id[:100] if scan_id else None,
+                (actor or "api_client")[:100],
+                outcome.strip()[:32],
+                payload,
+            ),
+        )
+        return int(cursor.lastrowid)
+
+
+def get_audit_event(
+    event_id: int, db_path: str | Path | None = None
+) -> AuditEvent | None:
+    """Return one audit event by ID, or None when unknown."""
+    resolved = _resolve_db_path(db_path)
+    initialize_database(resolved)
+    with _connect(resolved) as connection:
+        row = connection.execute(
+            "SELECT * FROM audit_log WHERE event_id = ?", (event_id,)
+        ).fetchone()
+    if row is None:
+        return None
+    return _row_to_audit_event(row)
+
+
+def list_audit_events(
+    event_type: str | None = None,
+    scan_id: str | None = None,
+    limit: int = 100,
+    offset: int = 0,
+    db_path: str | Path | None = None,
+) -> list[AuditEvent]:
+    """List audit events in creation order (oldest first).
+
+    Args:
+        event_type: Optional exact-type filter.
+        scan_id: Optional exact scan-ID filter.
+        limit: Max rows (clamped to 1..1000).
+        offset: Rows to skip (clamped to >= 0).
+        db_path: Database file. Uses the configured path when omitted.
+
+    Returns:
+        Matching events ordered by ``event_id`` ascending.
+    """
+    resolved = _resolve_db_path(db_path)
+    initialize_database(resolved)
+    safe_limit = min(max(int(limit), 1), 1000)
+    safe_offset = max(int(offset), 0)
+    query = "SELECT * FROM audit_log"
+    clauses: list[str] = []
+    params: list[Any] = []
+    if event_type:
+        clauses.append("event_type = ?")
+        params.append(event_type)
+    if scan_id:
+        clauses.append("scan_id = ?")
+        params.append(scan_id)
+    if clauses:
+        query += " WHERE " + " AND ".join(clauses)
+    query += " ORDER BY event_id ASC LIMIT ? OFFSET ?"
+    params.extend([safe_limit, safe_offset])
+    with _connect(resolved) as connection:
+        rows = connection.execute(query, tuple(params)).fetchall()
+    return [_row_to_audit_event(row) for row in rows]
