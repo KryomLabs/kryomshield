@@ -4,6 +4,7 @@ streamlit
 pydantic
 pytest
 httpx
+httpx2
 pandas
 plotly
 python-multipart
