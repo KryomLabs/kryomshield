@@ -8,3 +8,10 @@ httpx2
 pandas
 plotly
 python-multipart
+openai
+anthropic
+google-generativeai
+pyyaml
+redis
+reportlab
+pypdf
