@@ -1,8 +1,8 @@
-# AgentShield Research
+# KryomShield Research
 
 **Evidence-Based Security Testing for AI Agents**
 
-AgentShield Research is an open-source project focused on
+KryomShield Research is an open-source project focused on
 evaluating the security and reliability of tool-using AI agents.
 
 ## Initial Goals
