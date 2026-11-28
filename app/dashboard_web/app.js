@@ -725,8 +725,51 @@ function setFeedMode(demoOn) {
   const demoBtn = document.getElementById("feed-mode-demo");
   if (liveBtn) { liveBtn.classList.toggle("active", !feedDemoMode); }
   if (demoBtn) { demoBtn.classList.toggle("active", feedDemoMode); }
-  if (feedDemoMode) { startLiveThreatSimulation(); }
-  else { stopLiveThreatSimulation(); }
+  if (feedDemoMode) { startLiveThreatSimulation(); renderDemoTenantMonitor(); }
+  else { stopLiveThreatSimulation(); loadMonitorTable(); }
+}
+/* Demo Mode preset: sample tenant so client demos never show empty data. */
+const DEMO_TENANT = {
+  name: "Demo Company - Startup Tier",
+  trend: [820, 790, 760, 810, 845],
+  alerts: 2,
+};
+function seedDemoScoreHistory() {
+  try {
+    const raw = localStorage.getItem(SCORE_HISTORY_KEY);
+    const history = raw ? JSON.parse(raw) : {};
+    if (!Array.isArray(history[DEMO_TENANT.name])) {
+      const now = Date.now();
+      history[DEMO_TENANT.name] = DEMO_TENANT.trend.map((score, i) => ({
+        score,
+        at: new Date(now - (DEMO_TENANT.trend.length - i) * 86400000).toISOString(),
+      }));
+      localStorage.setItem(SCORE_HISTORY_KEY, JSON.stringify(history));
+    }
+    return history[DEMO_TENANT.name];
+  } catch (err) { return []; }
+}
+function renderDemoTenantMonitor() {
+  const body = document.getElementById("monitor-rows");
+  if (!body) { return; }
+  seedDemoScoreHistory();
+  const today = new Date().toISOString().slice(0, 10);
+  const next = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+  body.innerHTML = "";
+  const row = document.createElement("tr");
+  const twinCell = document.createElement("td");
+  const simBadge = document.createElement("span");
+  simBadge.className = "badge simulated";
+  simBadge.textContent = "[SIMULATED - DEMO] ";
+  twinCell.appendChild(simBadge);
+  twinCell.appendChild(document.createTextNode(DEMO_TENANT.name));
+  row.appendChild(twinCell);
+  [today, next, DEMO_TENANT.trend.join(" → "), String(DEMO_TENANT.alerts)].forEach((text) => {
+    const cell = document.createElement("td");
+    cell.textContent = text;
+    row.appendChild(cell);
+  });
+  body.appendChild(row);
 }
 function initFeedModeToggle() {
   const panel = document.getElementById("incident-feed-panel");
