@@ -1,12 +1,12 @@
-# AgentShield Research — Security (Phase 10)
+# KryomShield Research — Security (Phase 10)
 
 This document describes the security controls added in Phase 10:
 API-key authentication, request protection, safe errors, SQLite
 audit logging, redaction, and security headers.
 
-> AgentShield is a local research harness using a deterministic mock
+> KryomShield is a local research harness using a deterministic mock
 > agent and synthetic data. These controls raise the bar for local
-> testing but do **not** make AgentShield completely secure or
+> testing but do **not** make KryomShield completely secure or
 > production-ready. See “Known security limitations”.
 
 ## Authentication configuration
