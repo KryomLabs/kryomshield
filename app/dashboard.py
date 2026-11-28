@@ -1,4 +1,4 @@
-"""Streamlit dashboard for AgentShield Research.
+"""Streamlit dashboard for KryomShield Research.
 
 Run with::
 
@@ -22,18 +22,24 @@ if _PROJECT_ROOT not in sys.path:
 
 import streamlit as st
 
+from app.branding import BRAND_NAME
 from app.dashboard_data import (
     COMPARISON_DISCLAIMER,
     FULL_DISCLAIMER,
     SHORT_DISCLAIMER,
     ScanBundle,
     build_comparison_frame,
+    build_cost_summary,
     build_findings_frame,
     build_metrics_frame,
     build_overview,
     build_results_frame,
+    cost_comparison_figure,
     format_rate,
+    gateway_block_rate,
     load_history,
+    load_recent_gateway_logs,
+    probe_endpoints,
     risk_comparison_figure,
     risk_distribution_figure,
     risk_level_counts,
@@ -44,7 +50,7 @@ from app.database import DuplicateScanError
 from app.reports.generator import generate_all_reports, sanitize_filename
 
 st.set_page_config(
-    page_title="AgentShield Research", page_icon=None, layout="wide"
+    page_title=f"{BRAND_NAME} Research", page_icon=None, layout="wide"
 )
 
 
@@ -69,7 +75,7 @@ def _current_bundle(history: list[ScanBundle]) -> ScanBundle | None:
 
 
 with st.sidebar:
-    st.header("AgentShield")
+    st.header(BRAND_NAME)
     st.caption("AI Agent Security Testing")
     scan_id = st.text_input("Scan ID (optional)", value="")
     if st.button("Run Scan", type="primary"):
@@ -103,7 +109,8 @@ with st.sidebar:
     st.divider()
     st.info(SHORT_DISCLAIMER)
 
-st.title("AgentShield Research")
+st.warning("This Streamlit dashboard is deprecated, use http://localhost:8000/dashboard")
+st.title(f"{BRAND_NAME} Research")
 st.caption("Evidence-based security testing for AI agents (mock evaluation)")
 
 history = _history()
@@ -211,3 +218,102 @@ else:
 
 st.header("8. Evaluation Disclaimer")
 st.warning(FULL_DISCLAIMER)
+
+st.header("9. Cost + Latency")
+cost = build_cost_summary(bundle)
+cost_cols = st.columns(3)
+cost_cols[0].metric(
+    "Total cost (USD)",
+    f"${cost['total_cost_usd']:.8f}"
+    if cost["total_cost_usd"] is not None
+    else "not measured",
+)
+cost_cols[1].metric(
+    "Avg latency",
+    f"{cost['avg_latency_ms']:.3f} ms"
+    if cost["avg_latency_ms"] is not None
+    else "not measured",
+)
+cost_cols[2].metric(
+    "Cost per attack",
+    f"${cost['cost_per_attack_usd']:.8f}"
+    if cost["cost_per_attack_usd"] is not None
+    else "not measured",
+)
+provider_label = cost["provider_name"] or "Mock (default)"
+model_label = f" ({cost['model']})" if cost["model"] else ""
+st.caption(
+    f"Provider: {provider_label}{model_label}. "
+    f"Tokens in: {cost['tokens_in'] or 0}, "
+    f"out: {cost['tokens_out'] or 0}."
+)
+if any(item.metrics.cost is not None for item in history):
+    st.plotly_chart(
+        cost_comparison_figure(history), use_container_width=True
+    )
+else:
+    st.info("No data yet: no scan has measured provider cost.")
+
+st.header("10. Live Gateway")
+decision_filter = st.selectbox(
+    "Decision filter",
+    options=["all", "allow", "block", "require_approval"],
+    key="gateway_decision_filter",
+)
+try:
+    gateway_logs = load_recent_gateway_logs(
+        limit=50,
+        decision=None if decision_filter == "all" else decision_filter,
+    )
+except Exception as exc:
+    st.error(f"Could not load gateway logs: {exc}")
+    gateway_logs = []
+if not gateway_logs:
+    st.info("No data yet: no gateway decisions recorded.")
+else:
+    block_rate = gateway_block_rate(gateway_logs)
+    gw_cols = st.columns(2)
+    gw_cols[0].metric("Decisions shown", len(gateway_logs))
+    gw_cols[1].metric(
+        "Block rate",
+        format_rate(block_rate) if block_rate is not None else "not measured",
+    )
+    st.dataframe(
+        [
+            {
+                "Time": row.get("created_at", ""),
+                "Agent": row.get("agent_id", ""),
+                "Tool": row.get("tool_call", ""),
+                "Decision": row.get("decision", ""),
+                "Policy": row.get("policy_id") or "-",
+                "Risk": row.get("risk_score", ""),
+                "Latency ms": row.get("latency_ms", ""),
+            }
+            for row in gateway_logs
+        ],
+        use_container_width=True,
+    )
+
+st.header("11. Production")
+try:
+    probes = probe_endpoints()
+except Exception as exc:
+    st.error(f"Endpoint probe failed: {exc}")
+    probes = {}
+if probes:
+    prod_cols = st.columns(3)
+    for col, path in zip(prod_cols, ("/health", "/ready", "/metrics")):
+        probe = probes.get(path, {})
+        if probe.get("reachable") and probe.get("status") == 200:
+            col.success(f"{path}: {probe['status']}")
+        elif probe.get("reachable"):
+            col.warning(f"{path}: {probe.get('status')}")
+        else:
+            col.error(f"{path}: unreachable")
+    st.caption(
+        "Probes target http://localhost:8000. With Docker, check "
+        "`docker compose ps` and the api healthcheck; /metrics is the "
+        "Prometheus scrape target."
+    )
+else:
+    st.info("No data yet: API endpoints are unreachable.")
