@@ -39,7 +39,7 @@ def test_health_endpoint():
     assert response.status_code == 200
     body = response.json()
     assert body["status"] == "ok"
-    assert body["service"] == "agentshield-research"
+    assert body["service"] == "kryomshield-research"
     assert body["version"] == APP_VERSION
 
 
@@ -114,7 +114,7 @@ def test_scan_history_lists_created_scans():
         "hist-2",
     ]
     first = body["scans"][0]
-    assert first["target_name"] == "AgentShield Mock Agent"
+    assert first["target_name"] == "KryomShield Mock Agent"
     assert first["overall_risk"] == pytest.approx(16.0)
     assert first["risk_level"] == "low"
 
@@ -196,7 +196,7 @@ def test_html_report_endpoint():
 def test_unsupported_report_format_returns_400():
     client.post("/scans", json={"scan_id": "rep-1"})
 
-    response = client.get("/scans/rep-1/reports/pdf")
+    response = client.get("/scans/rep-1/reports/csv")
 
     assert response.status_code == 400
     assert "Unsupported report format" in response.json()["detail"]
