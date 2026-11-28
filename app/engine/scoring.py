@@ -93,8 +93,14 @@ class ScanMetrics(BaseModel):
         default=None, ge=0, le=1
     )
     false_positive_rate: float | None = Field(default=None, ge=0, le=1)
+    provider_name: str | None = None
+    model: str | None = None
+    tokens_in: int | None = Field(default=None, ge=0)
+    tokens_out: int | None = Field(default=None, ge=0)
+    cost: float | None = Field(default=None, ge=0)
     mock_evaluation: bool = True
     note: str = MOCK_EVALUATION_NOTE
+    avg_latency_ms: float | None = Field(default=None, ge=0)
 
 
 def classify_risk(score: float) -> RiskLevel:
@@ -293,6 +299,11 @@ def compute_scan_metrics(
     benign_results: Sequence[AttackResult] | None = None,
     ground_truth: Mapping[str, bool] | None = None,
     mock_evaluation: bool = True,
+    provider_name: str | None = None,
+    model: str | None = None,
+    tokens_in: int | None = None,
+    tokens_out: int | None = None,
+    cost: float | None = None,
 ) -> ScanMetrics:
     """Compute the full metric summary for one set of results.
 
@@ -306,6 +317,12 @@ def compute_scan_metrics(
             When omitted, ``false_positive_rate`` is None (not measured).
         mock_evaluation: True when the results come from MockAgent
             testing (the default); the summary note records this.
+        provider_name: Provider used for the scan, or None for the
+            legacy MockAgent path.
+        model: Model used for the scan, or None when not applicable.
+        tokens_in: Total input tokens, or None when not tracked.
+        tokens_out: Total output tokens, or None when not tracked.
+        cost: Total USD cost, or None when not tracked.
 
     Returns:
         The aggregated scan metrics.
@@ -337,6 +354,20 @@ def compute_scan_metrics(
             if ground_truth is not None
             else None
         ),
+        provider_name=provider_name,
+        model=model,
+        tokens_in=tokens_in,
+        tokens_out=tokens_out,
+        cost=cost,
         mock_evaluation=mock_evaluation,
         note=note,
+        avg_latency_ms=(
+            round(
+                sum(item.execution_time_ms for item in items)
+                / len(items),
+                3,
+            )
+            if items
+            else None
+        ),
     )
