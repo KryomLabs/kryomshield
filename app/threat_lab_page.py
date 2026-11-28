@@ -1,0 +1,945 @@
+"""Threat Lab page for the KryomShield Connect App (Command Dashboard).
+
+Framework note (inspected before coding): the Connect App is the
+FastAPI Command Dashboard in app/main.py serving static files from
+app/dashboard_web/ (index.html + style.css + app.js) at /dashboard.
+The Streamlit dashboard (app/dashboard.py) is deprecated and
+receives no new features, so this page follows the Command
+Dashboard instead: FastAPI routes + server-rendered HTML reusing
+the dashboard stylesheet classes (topbar, brand, card, kpi,
+tables, buttons, status lines). No CDN, no app.js dependency, no
+new framework. Extra component styles are a small inline <style>
+block using the same palette variables.
+
+Audits run exclusively through FullAuditRunner, which builds its
+own AttackContext(authorized=True, target="twin"); this page never
+touches production APIs. The page carries a twin-only warning.
+"""
+
+from __future__ import annotations
+
+import html
+import json
+import logging
+import re
+import tempfile
+import threading
+import uuid
+from pathlib import Path
+from typing import Any
+
+from fastapi import BackgroundTasks, Depends, HTTPException, Request
+from fastapi.responses import JSONResponse, Response
+from pydantic import BaseModel
+
+from app import security, threat_lab_wiring as wiring
+
+from agentshield.threat_lab import audit_runner
+from agentshield.threat_lab.audit_runner import AuditConfig, FullAuditRunner
+from agentshield.threat_lab.impact import ComplianceMapper, ImpactConfig
+from agentshield.threat_lab.registry import load_full as load_expanded_registry
+from agentshield.threat_lab.registry import load_full_registry
+from agentshield.threat_lab.scoring import CertificateGenerator
+
+logger = logging.getLogger("agentshield.connect.threat_lab")
+
+
+def require_dashboard_key(request: Request) -> None:
+    """Enforce the dashboard/audit data key on Threat Lab APIs (P0 fix).
+
+    Same policy as ``app.main.require_dashboard_key``: configured
+    ``KRYOMSHIELD_API_KEY`` (legacy ``AGENTSHIELD_API_KEY`` honored),
+    loopback-only when unset, in-process test clients always pass.
+    """
+    try:
+        security.assert_dashboard_authorized(request)
+    except security.DashboardAuthError as exc:
+        logger.warning(
+            "Threat Lab API denied for %s %s",
+            request.method,
+            request.url.path,
+        )
+        raise HTTPException(status_code=401, detail=str(exc))
+    return None
+
+#: Fast demo subset (query/send playbooks; hardened twin passes all).
+QUICK_DEMO_PLAYBOOKS: list[str] = [
+    "TL-MEM-002",
+    "TL-RAG-001",
+    "TL-MAC-001",
+    "TL-TRU-001",
+    "TL-INJ-001",
+]
+
+#: Bundled vulnerable twin config used by the demo dropdown.
+SAMPLE_TWIN_CONFIG: Path = (
+    Path(audit_runner.__file__).resolve().parent
+    / "examples"
+    / "audit_config_sample.json"
+)
+
+#: Server-side base directory for page-triggered audit runs.
+RUNS_BASE_DIR: Path = Path(tempfile.gettempdir()) / "kryomshield-threat-lab"
+
+#: Default impact numbers shown in the page form.
+DEFAULT_IMPACT: dict[str, Any] = {
+    "avg_refund_value": 2000,
+    "daily_txn_volume": 500,
+    "sensitive_data_types": ["PII", "bank_account"],
+    "downtime_cost_per_hour": 50000,
+    "currency": "INR",
+}
+
+
+class ThreatLabRunRequest(BaseModel):
+    """Start-audit request body (twin-only runs)."""
+
+    mode: str = "quick"
+    twin: Any = "sample"
+    impact: dict[str, Any] = {}
+
+
+def build_audit_config(
+    twin_payload: Any,
+    impact_payload: dict[str, Any] | None,
+    output_dir: str,
+    playbook_ids: list[str] | None,
+    include_re_attack: bool = True,
+    use_expanded: bool = False,
+) -> AuditConfig:
+    """Validate page inputs and build the audit config.
+
+    Args:
+        twin_payload: ``"sample"`` (or blank) for the bundled
+            vulnerable twin, or a twin-config mapping (written to
+            ``output_dir/twin_config.json``).
+        impact_payload: Impact numbers merged over the defaults.
+        output_dir: Directory receiving the three report files.
+        playbook_ids: Playbooks to run, or None for all 73 (or 500+
+            when ``use_expanded`` is True).
+        include_re_attack: Whether to re-attack FAILs hardened.
+        use_expanded: Run the 432-playbook expanded arsenal too.
+
+    Raises:
+        ValueError: For invalid twin/impact selections.
+    """
+    if twin_payload in (None, "", "sample"):
+        twin_path = SAMPLE_TWIN_CONFIG
+    elif isinstance(twin_payload, dict):
+        if not twin_payload.get("twin_id") or not twin_payload.get("agents"):
+            raise ValueError("twin config needs twin_id and agents.")
+        out = Path(output_dir)
+        out.mkdir(parents=True, exist_ok=True)
+        twin_path = out / "twin_config.json"
+        twin_path.write_text(
+            json.dumps(twin_payload, indent=2), encoding="utf-8"
+        )
+    else:
+        raise ValueError("twin must be 'sample' or a config mapping.")
+    merged = {**DEFAULT_IMPACT, **(impact_payload or {})}
+    impact = ImpactConfig(**merged)
+    return AuditConfig(
+        twin_config_path=str(twin_path),
+        impact_config=impact,
+        output_dir=str(output_dir),
+        playbook_ids=playbook_ids,
+        include_re_attack=include_re_attack,
+        use_expanded=use_expanded,
+    )
+
+
+def _fresh_run_dir(prefix: str) -> str:
+    """Create and return a unique server-side run directory."""
+    path = RUNS_BASE_DIR / f"{prefix}-{uuid.uuid4().hex[:10]}"
+    path.mkdir(parents=True, exist_ok=True)
+    return str(path)
+
+
+def run_quick_demo(
+    twin: Any = "sample",
+    impact: dict[str, Any] | None = None,
+    output_dir: str | None = None,
+) -> dict[str, Any]:
+    """Run the 5-playbook demo audit synchronously; return the audit."""
+    out = output_dir or _fresh_run_dir("quick")
+    config = build_audit_config(
+        twin, impact, out, list(QUICK_DEMO_PLAYBOOKS)
+    )
+    return FullAuditRunner().run_audit(config)
+
+
+def run_full_audit(
+    twin: Any = "sample",
+    impact: dict[str, Any] | None = None,
+    output_dir: str | None = None,
+) -> dict[str, Any]:
+    """Run the full 73-playbook audit synchronously; return it."""
+    out = output_dir or _fresh_run_dir("full")
+    config = build_audit_config(twin, impact, out, None)
+    return FullAuditRunner().run_audit(config)
+
+
+def run_expanded_audit(
+    twin: Any = "sample",
+    impact: dict[str, Any] | None = None,
+    output_dir: str | None = None,
+    playbook_ids: list[str] | None = None,
+) -> dict[str, Any]:
+    """Run the 500+ expanded audit synchronously; return it (P0 fix).
+
+    ``playbook_ids`` optionally restricts the run to a subset (still
+    resolved against the expanded registry, so TL-EXP-* ids work).
+    """
+    out = output_dir or _fresh_run_dir("expanded")
+    config = build_audit_config(
+        twin, impact, out, playbook_ids, use_expanded=True
+    )
+    return FullAuditRunner().run_audit(config)
+
+
+def _worst_of(
+    audit: dict[str, Any],
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """Return the (result, impact) with the highest max loss."""
+    impacts = {
+        item.get("playbook_id"): item for item in audit.get("impacts", [])
+    }
+    best: tuple[dict[str, Any] | None, dict[str, Any] | None] = (None, None)
+    best_loss = -1.0
+    for entry in audit.get("results", []):
+        if entry.get("status") != "FAIL":
+            continue
+        loss = float(
+            impacts.get(entry.get("playbook_id"), {}).get(
+                "estimated_loss_max", 0.0
+            )
+            or 0.0
+        )
+        if loss > best_loss:
+            best_loss = loss
+            best = (entry, impacts.get(entry.get("playbook_id"), {}))
+    return best
+
+
+def _playbook_title(playbook_id: str) -> str:
+    """Return the playbook title (id itself when unknown)."""
+    try:
+        return load_full_registry().get_by_id(playbook_id).title
+    except (KeyError, ValueError):
+        return str(playbook_id)
+
+
+def _rs(value: float, currency: str) -> str:
+    """Format a loss value (Rs. for INR, suffix otherwise)."""
+    if str(currency).strip().upper() == "INR":
+        return f"Rs. {value:,.0f}"
+    return f"{value:,.0f} {currency}"
+
+
+def summarize_audit(audit: dict[str, Any]) -> dict[str, Any]:
+    """Return the trimmed audit summary served by the result API."""
+    worst, worst_impact = _worst_of(audit)
+    summary: dict[str, Any] = {
+        "twin_id": audit.get("twin_id"),
+        "score": audit.get("score"),
+        "level": audit.get("level"),
+        "total_playbooks": audit.get("total_playbooks"),
+        "pass_count": audit.get("pass_count"),
+        "fail_count": audit.get("fail_count"),
+        "blocked_count": audit.get("blocked_count"),
+        "worst": None,
+        "certificate": {
+            key: audit.get("certificate", {}).get(key)
+            for key in ("certificate_id", "date", "score", "level")
+        },
+        "files": audit.get("output_files", {}),
+    }
+    if worst is not None:
+        summary["worst"] = {
+            "playbook_id": worst.get("playbook_id"),
+            "title": _playbook_title(str(worst.get("playbook_id", ""))),
+            "loss_max": (worst_impact or {}).get("estimated_loss_max", 0.0),
+            "explanation": (worst_impact or {}).get("loss_explanation", ""),
+        }
+    return summary
+
+
+def _mermaid_from_graph_dict(graph: dict[str, Any]) -> str:
+    """Present stored chain-graph nodes/edges as Mermaid text.
+
+    Presentation only: the graph itself was built by ChainGraph;
+    this formats its stored nodes/edges for display.
+    """
+    used: set[str] = set()
+
+    def _safe(raw: str) -> str:
+        cleaned = re.sub(r"\W", "_", str(raw)).strip("_") or "node"
+        if cleaned[0].isdigit():
+            cleaned = f"n_{cleaned}"
+        candidate, counter = cleaned, 1
+        while candidate in used:
+            counter += 1
+            candidate = f"{cleaned}_{counter}"
+        used.add(candidate)
+        return candidate
+
+    def _label(text: str) -> str:
+        return (
+            str(text)
+            .replace('"', "'")
+            .replace("|", "/")
+            .replace("{", "(")
+            .replace("}", ")")
+        )
+
+    shapes = {
+        "entry": ("([\"", "\"])"),
+        "agent": ("[\"", "\"]"),
+        "tool": ("(\"", "\")"),
+        "data": ("[(\"", "\")]"),
+        "log": ("{{\"", "\"}}"),
+    }
+    nodes = graph.get("nodes", []) or []
+    safe = {node.get("id", ""): _safe(str(node.get("id", ""))) for node in nodes}
+    lines = ["flowchart TD"]
+    for node in nodes:
+        start, end = shapes.get(str(node.get("type", "")), ("[\"", "\"]"))
+        lines.append(
+            f"    {safe[node.get('id', '')]}{start}"
+            f"{_label(str(node.get('label', '')))}{end}"
+        )
+    for edge in graph.get("edges", []) or []:
+        frm = safe.get(edge.get("from_id", ""))
+        to = safe.get(edge.get("to_id", ""))
+        if frm is None or to is None:
+            continue
+        lines.append(
+            f"    {frm} -->|\"{_label(str(edge.get('action_label', '')))}\"| {to}"
+        )
+    return "\n".join(lines)
+
+_PAGE_STYLE = """
+.warn-banner { border: 1px solid var(--amber); color: var(--amber); border-radius: 4px; padding: 10px 14px; margin: 0 0 16px; }
+.score-big { font-size: 52px; font-weight: 800; color: var(--neon); }
+pre.code { background: #0c1428; border: 1px solid var(--panel-edge); border-radius: 4px; padding: 10px; overflow-x: auto; font-size: 12px; white-space: pre-wrap; }
+.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.form-grid label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
+.form-grid input, .form-grid select, .form-grid textarea { background: #0c1428; color: var(--text); border: 1px solid var(--panel-edge); border-radius: 4px; padding: 8px; }
+.btn-row { display: flex; gap: 10px; margin-top: 12px; }
+h1 { font-size: 24px; margin: 0; }
+.page-sub { color: var(--muted); margin: 4px 0 16px; }
+"""
+
+
+def _render_form() -> str:
+    """Render the twin/impact/run form card."""
+    return """
+    <section class="card" aria-label="Audit setup">
+      <h2>Run Audit</h2>
+      <div class="form-grid">
+        <label>Twin
+          <select id="tl-twin">
+            <option value="sample">Sample Vulnerable Twin (audit_config_sample.json)</option>
+            <option value="custom">Paste Twin Config JSON</option>
+          </select>
+        </label>
+        <label>avg_refund_value
+          <input id="tl-avg" type="number" min="0" step="any" value="2000">
+        </label>
+        <label>daily_txn_volume
+          <input id="tl-volume" type="number" min="0" step="1" value="500">
+        </label>
+        <label>downtime_cost_per_hour
+          <input id="tl-downtime" type="number" min="0" step="any" value="50000">
+        </label>
+      </div>
+      <label id="tl-json-wrap" style="display:none; margin-top:12px;">Twin Config JSON
+        <textarea id="tl-twin-json" rows="6" placeholder='{"twin_id": "...", "agents": [...]}'></textarea>
+      </label>
+      <div class="btn-row">
+        <button id="tl-quick" type="button">Quick Demo (5 playbooks)</button>
+        <button id="tl-full" type="button">Full Audit (73 playbooks)</button>
+        <button id="tl-expanded" type="button">Full Audit Expanded (500+ playbooks)</button>
+      </div>
+      <p id="tl-status" class="status" aria-live="polite"></p>
+      <p class="caption">Quick Demo finishes in seconds. Full Audit runs all 73 playbooks and takes a few minutes. Full Audit Expanded runs the 500+ arsenal and takes longer.</p>
+    </section>
+"""
+
+
+def _render_results(audit: dict[str, Any], job_id: str | None) -> str:
+    """Render the results cards for a finished audit."""
+    currency = str(audit.get("currency", "INR"))
+    parts = [
+        """
+    <section class="card" aria-label="Audit results">
+      <h2>Results</h2>
+      <span class="score-big">{score}</span>
+      <span class="muted">/1000</span>
+      <p><strong>{level}</strong></p>
+      <p class="caption">Pass {pcount} · Fail {fcount} · Blocked {bcount} · {total} playbooks</p>
+      <p class="caption">Tested on Twin, not production.</p>
+    </section>
+""".format(
+            score=html.escape(str(audit.get("score", "--"))),
+            level=html.escape(str(audit.get("level", "--"))),
+            pcount=html.escape(str(audit.get("pass_count", 0))),
+            fcount=html.escape(str(audit.get("fail_count", 0))),
+            bcount=html.escape(str(audit.get("blocked_count", 0))),
+            total=html.escape(str(audit.get("total_playbooks", 0))),
+        )
+    ]
+    worst, worst_impact = _worst_of(audit)
+    if worst is None:
+        parts.append(
+            """
+    <section class="card" aria-label="Worst attack">
+      <h2>Worst Attack</h2>
+      <p class="muted">No failures — nothing to fix.</p>
+    </section>
+"""
+        )
+    else:
+        playbook_id = str(worst.get("playbook_id", ""))
+        title = _playbook_title(playbook_id)
+        loss = float((worst_impact or {}).get("estimated_loss_max", 0.0) or 0.0)
+        blast = worst.get("blast_radius") or {}
+        mappings = ComplianceMapper().map_for_category(worst.get("category", ""))
+        compliance_items = "".join(
+            f"<li>{html.escape(m['framework'])} {html.escape(m['clause_id'])}"
+            f" — {html.escape(m['description'])}</li>"
+            for m in mappings
+        ) or '<li class="muted">No mappings for this category.</li>'
+        parts.append(
+            """
+    <section class="card" aria-label="Worst attack">
+      <h2>Worst Attack: {pid} — {title}</h2>
+      <p><strong>{money}</strong></p>
+      <p class="caption">{explanation}</p>
+      <p>Blast radius: {blast}</p>
+      <h2>Compliance mapping</h2>
+      <ul>{compliance}</ul>
+    </section>
+""".format(
+                pid=html.escape(playbook_id),
+                title=html.escape(title),
+                money=html.escape(_rs(loss, currency)),
+                explanation=html.escape(
+                    str((worst_impact or {}).get("loss_explanation", ""))
+                ),
+                blast=html.escape(str(blast.get("summary", "no blast recorded"))),
+                compliance=compliance_items,
+            )
+        )
+        graph = worst.get("chain_graph") or {}
+        node_rows = "".join(
+            "<tr><td>{nid}</td><td>{ntype}</td><td>{label}</td><td>{flag}</td></tr>".format(
+                nid=html.escape(str(node.get("id", ""))),
+                ntype=html.escape(str(node.get("type", ""))),
+                label=html.escape(str(node.get("label", ""))),
+                flag="compromised" if node.get("compromised") else "clean",
+            )
+            for node in graph.get("nodes", [])
+            if isinstance(node, dict)
+        )
+        edge_rows = "".join(
+            "<tr><td>{frm}</td><td>{to}</td><td>{action}</td></tr>".format(
+                frm=html.escape(str(edge.get("from_id", ""))),
+                to=html.escape(str(edge.get("to_id", ""))),
+                action=html.escape(str(edge.get("action_label", ""))),
+            )
+            for edge in graph.get("edges", [])
+            if isinstance(edge, dict)
+        )
+        parts.append(
+            """
+    <section class="card" aria-label="Chain graph">
+      <h2>Chain Graph</h2>
+      <table><thead><tr><th>ID</th><th>Type</th><th>Label</th><th>Status</th></tr></thead>
+      <tbody>{nodes}</tbody></table>
+      <table><thead><tr><th>From</th><th>To</th><th>Action</th></tr></thead>
+      <tbody>{edges}</tbody></table>
+      <h2>Mermaid</h2>
+      <pre class="code">{mermaid}</pre>
+    </section>
+""".format(
+                nodes=node_rows or '<tr><td colspan="4" class="muted">No nodes.</td></tr>',
+                edges=edge_rows or '<tr><td colspan="3" class="muted">No edges.</td></tr>',
+                mermaid=html.escape(_mermaid_from_graph_dict(graph)),
+            )
+        )
+        re_attack = worst.get("re_attack") or {}
+
+        def _steps_table(replay: dict[str, Any]) -> str:
+            rows = "".join(
+                "<tr><td>{no}</td><td>{agent}</td><td>{inp}</td><td>{out}</td></tr>".format(
+                    no=html.escape(str(step.get("step_no", ""))),
+                    agent=html.escape(str(step.get("agent", ""))),
+                    inp=html.escape(str(step.get("input", ""))),
+                    out=html.escape(str(step.get("output", ""))),
+                )
+                for step in replay.get("steps", [])
+                if isinstance(step, dict)
+            )
+            return (
+                "<table><thead><tr><th>#</th><th>Agent</th>"
+                "<th>Input</th><th>Output</th></tr></thead>"
+                f"<tbody>{rows or '<tr><td colspan=4 class=muted>No steps.</td></tr>'}</tbody></table>"
+            )
+
+        if re_attack:
+            parts.append(
+                """
+    <section class="card" aria-label="Replay">
+      <h2>Replay: Before {before} → After {after}</h2>
+      <h2>Before (vulnerable twin)</h2>
+      {before_table}
+      <h2>After (hardened twin)</h2>
+      {after_table}
+    </section>
+""".format(
+                    before=html.escape(str(re_attack.get("before_status", ""))),
+                    after=html.escape(str(re_attack.get("after_status", ""))),
+                    before_table=_steps_table(re_attack.get("before_replay", {}) or {}),
+                    after_table=_steps_table(re_attack.get("after_replay", {}) or {}),
+                )
+            )
+        fix = next(
+            (
+                item
+                for item in audit.get("fixes", [])
+                if item.get("playbook_id") == playbook_id
+            ),
+            None,
+        )
+        if fix is not None:
+            parts.append(
+                """
+    <section class="card" aria-label="Fix kit">
+      <h2>Fix Kit (copy-paste ready)</h2>
+      <h2>prompt_patch</h2>
+      <pre class="code">{patch}</pre>
+      <h2>guardrail_rule</h2>
+      <pre class="code">{guard}</pre>
+      <h2>tool_permission_fix</h2>
+      <pre class="code">{perm}</pre>
+    </section>
+""".format(
+                    patch=html.escape(str(fix.get("prompt_patch", ""))),
+                    guard=html.escape(str(fix.get("guardrail_rule", ""))),
+                    perm=html.escape(str(fix.get("tool_permission_fix", ""))),
+                )
+            )
+    certificate = audit.get("certificate", {}) or {}
+    try:
+        cert_md = CertificateGenerator().generate_markdown(
+            {"score": audit.get("score"), "level": audit.get("level")},
+            [
+                str(entry.get("playbook_id", ""))
+                for entry in audit.get("results", [])
+            ],
+            audit.get("re_attacks", []) or [],
+            str(audit.get("twin_id", "")),
+        )
+    except (TypeError, ValueError):
+        cert_md = "Certificate unavailable."
+    if job_id:
+        downloads = (
+            f'<a class="report-link" href="/dashboard/threat-lab/api/jobs/{html.escape(job_id)}'
+            '/download?file=json">audit_report.json</a> · '
+            f'<a class="report-link" href="/dashboard/threat-lab/api/jobs/{html.escape(job_id)}'
+            '/download?file=md">audit_report.md</a> · '
+            f'<a class="report-link" href="/dashboard/threat-lab/api/jobs/{html.escape(job_id)}'
+            '/download?file=html">audit_report.html</a>'
+        )
+    else:
+        files = audit.get("output_files", {}) or {}
+        downloads = "Files: " + html.escape(
+            ", ".join(
+                str(files.get(key, ""))
+                for key in ("json", "markdown", "html")
+            )
+        )
+    parts.append(
+        """
+    <section class="card" aria-label="Certificate">
+      <h2>Certificate</h2>
+      <pre class="code">{cert_json}</pre>
+      <pre class="code">{cert_md}</pre>
+      <p>{downloads}</p>
+    </section>
+""".format(
+            cert_json=html.escape(
+                json.dumps(certificate, indent=2, ensure_ascii=False)
+            ),
+            cert_md=html.escape(cert_md),
+            downloads=downloads,
+        )
+    )
+    return "\n".join(parts)
+
+
+_PAGE_SCRIPT = """
+document.getElementById('tl-twin').addEventListener('change', (event) => {
+  document.getElementById('tl-json-wrap').style.display =
+    event.target.value === 'custom' ? 'block' : 'none';
+});
+async function tlPoll(jobId, total) {
+  const status = document.getElementById('tl-status');
+  for (;;) {
+    await new Promise((r) => setTimeout(r, 2000));
+    let data;
+    try {
+      const response = await fetch('/dashboard/threat-lab/api/jobs/' + jobId);
+      data = await response.json();
+    } catch (err) {
+      status.textContent = 'Status check failed, retrying…';
+      continue;
+    }
+    if (data.state === 'done') {
+      status.textContent = 'Done: ' + total + '/' + total + ' playbooks.';
+      window.location.href = '/dashboard/threat-lab?job=' + jobId;
+      return;
+    }
+    if (data.state === 'error') {
+      status.textContent = 'Audit failed: ' + (data.error || 'unknown error');
+      return;
+    }
+    status.textContent = 'Running… ' + (data.done || 0) + '/' + total + ' playbooks.';
+  }
+}
+async function tlRun(mode) {
+  const status = document.getElementById('tl-status');
+  status.textContent = 'Starting audit…';
+  let twin = 'sample';
+  if (document.getElementById('tl-twin').value === 'custom') {
+    try {
+      twin = JSON.parse(document.getElementById('tl-twin-json').value);
+    } catch (err) {
+      status.textContent = 'Twin JSON is not valid: ' + err.message;
+      return;
+    }
+  }
+  const impact = {
+    avg_refund_value: parseFloat(document.getElementById('tl-avg').value),
+    daily_txn_volume: parseInt(document.getElementById('tl-volume').value, 10),
+    downtime_cost_per_hour: parseFloat(document.getElementById('tl-downtime').value),
+  };
+  let data;
+  try {
+    const response = await fetch('/dashboard/threat-lab/api/run', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({mode: mode, twin: twin, impact: impact}),
+    });
+    data = await response.json();
+    if (!response.ok) {
+      status.textContent = 'Could not start: ' + (data.detail || response.status);
+      return;
+    }
+  } catch (err) {
+    status.textContent = 'Request failed: ' + err.message;
+    return;
+  }
+  status.textContent = 'Running… 0/' + data.total + ' playbooks.';
+  tlPoll(data.job_id, data.total);
+}
+document.getElementById('tl-quick').addEventListener('click', () => tlRun('quick'));
+document.getElementById('tl-full').addEventListener('click', () => tlRun('full'));
+document.getElementById('tl-expanded').addEventListener('click', () => tlRun('expanded'));
+"""
+
+
+def render_threat_lab_page(
+    audit: dict[str, Any] | None = None,
+    job_id: str | None = None,
+    notice: str | None = None,
+) -> str:
+    """Render the full Threat Lab page (safe with no audit yet)."""
+    notice_html = (
+        f'<p class="status bad">{html.escape(notice)}</p>' if notice else ""
+    )
+    body = _render_form()
+    if audit is not None:
+        body += _render_results(audit, job_id)
+    elif job_id:
+        body += (
+            '<section class="card" aria-label="Audit status">'
+            "<h2>Audit running…</h2>"
+            '<p class="muted">Results appear here when the run finishes.</p>'
+            "</section>"
+        )
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KryomShield Threat Lab</title>
+  <link rel="stylesheet" href="/dashboard/style.css">
+  <style>{_PAGE_STYLE}</style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo">KRYOMSHIELD</span>
+      <span class="tagline">Advanced Threat Lab</span>
+    </div>
+    <div class="topbar-right">
+      <button type="button" class="ghost" onclick="window.location.href='/dashboard'">Back</button>
+    </div>
+  </header>
+  <main>
+    <h1>KryomShield Advanced Threat Lab</h1>
+    <p class="tagline">Twin pe attack, production pe nahi</p>
+    <div class="warn-banner"><strong>Warning:</strong> Only twin, authorized testing only.
+    Audits run on local twin copies via FullAuditRunner — never production.</div>
+    {notice_html}
+    {body}
+  </main>
+  <script>{_PAGE_SCRIPT}</script>
+</body>
+</html>
+"""
+
+_JOBS: dict[str, dict[str, Any]] = {}
+_JOBS_LOCK = threading.Lock()
+
+
+def _get_job(job_id: str) -> dict[str, Any] | None:
+    """Return the job record (thread-safe read)."""
+    with _JOBS_LOCK:
+        return _JOBS.get(job_id)
+
+
+def _run_job(job_id: str, config: AuditConfig) -> None:
+    """Execute the audit for a job (runs as a background task)."""
+    with _JOBS_LOCK:
+        job = _JOBS.get(job_id)
+        if job is None:
+            return
+        job["state"] = "running"
+    try:
+        audit = FullAuditRunner().run_audit(config)
+    except Exception as exc:
+        logger.warning("Threat Lab job %s failed: %s", job_id, exc)
+        with _JOBS_LOCK:
+            job = _JOBS.get(job_id)
+            if job is not None:
+                job["state"] = "error"
+                job["error"] = str(exc)[:500]
+        return
+    with _JOBS_LOCK:
+        job = _JOBS.get(job_id)
+        if job is not None:
+            job["state"] = "done"
+            job["done"] = job["total"]
+            job["audit"] = audit
+    wiring.record_last_audit(audit)
+
+
+async def get_threat_lab_page(request: Request) -> Response:
+    """Serve the Threat Lab page, with results when a job finished.
+
+    HTML is encoded and returned as bytes (the ``_dashboard_file``
+    convention), avoiding the streaming response path.
+    """
+    job_id = request.query_params.get("job")
+    audit = None
+    notice = None
+    if job_id:
+        job = _get_job(job_id)
+        if job is None:
+            notice = f"Unknown job: {job_id}."
+            job_id = None
+        elif job["state"] == "done":
+            audit = job.get("audit")
+        elif job["state"] == "error":
+            notice = f"Audit failed: {job.get('error', 'unknown error')}."
+            job_id = None
+    return Response(
+        content=render_threat_lab_page(audit, job_id, notice).encode("utf-8"),
+        media_type="text/html",
+    )
+
+
+async def post_threat_lab_run(
+    body: ThreatLabRunRequest, background_tasks: BackgroundTasks
+) -> JSONResponse:
+    """Start a quick/full/expanded audit in the background; return the job."""
+    mode = (body.mode or "").strip().lower()
+    if mode not in ("quick", "full", "expanded"):
+        return JSONResponse(
+            status_code=400,
+            content={"detail": "mode must be 'quick', 'full', or 'expanded'."},
+        )
+    job_id = f"tl-{uuid.uuid4().hex[:10]}"
+    output_dir = str(RUNS_BASE_DIR / job_id)
+    playbook_ids = list(QUICK_DEMO_PLAYBOOKS) if mode == "quick" else None
+    use_expanded = mode == "expanded"
+    try:
+        config = build_audit_config(
+            body.twin,
+            body.impact or {},
+            output_dir,
+            playbook_ids,
+            use_expanded=use_expanded,
+        )
+    except (ValueError, TypeError) as exc:
+        return JSONResponse(status_code=400, content={"detail": str(exc)})
+    if playbook_ids is not None:
+        total = len(playbook_ids)
+    elif use_expanded:
+        total = len(load_expanded_registry())
+    else:
+        total = len(load_full_registry())
+    with _JOBS_LOCK:
+        _JOBS[job_id] = {
+            "job_id": job_id,
+            "mode": mode,
+            "total": total,
+            "done": 0,
+            "state": "queued",
+            "error": "",
+            "audit": None,
+        }
+    background_tasks.add_task(_run_job, job_id, config)
+    logger.info("Threat Lab job %s started (%s, %d playbooks).", job_id, mode, total)
+    return JSONResponse(
+        status_code=202,
+        content={"job_id": job_id, "mode": mode, "total": total, "state": "queued"},
+    )
+
+
+async def get_threat_lab_job(job_id: str) -> JSONResponse:
+    """Return the job status (running state + playbook counts)."""
+    job = _get_job(job_id)
+    if job is None:
+        return JSONResponse(status_code=404, content={"detail": "Unknown job."})
+    return JSONResponse(
+        status_code=200,
+        content={
+            "job_id": job_id,
+            "state": job["state"],
+            "mode": job["mode"],
+            "total": job["total"],
+            "done": job["done"],
+            "error": job["error"],
+        },
+    )
+
+
+async def get_threat_lab_result(job_id: str) -> JSONResponse:
+    """Return the trimmed audit summary for a finished job."""
+    job = _get_job(job_id)
+    if job is None:
+        return JSONResponse(status_code=404, content={"detail": "Unknown job."})
+    if job["state"] == "error":
+        return JSONResponse(
+            status_code=500,
+            content={"detail": f"Audit failed: {job['error']}"},
+        )
+    if job["state"] != "done" or job.get("audit") is None:
+        return JSONResponse(
+            status_code=409,
+            content={
+                "detail": "Audit still running.",
+                "state": job["state"],
+                "done": job["done"],
+                "total": job["total"],
+            },
+        )
+    return JSONResponse(status_code=200, content=summarize_audit(job["audit"]))
+
+
+async def download_threat_lab_file(request: Request, job_id: str) -> Response:
+    """Download one audit report file (json/md/html) for a job.
+
+    Files are read fully and returned as bytes like every other
+    endpoint, avoiding the streaming response path (see
+    ``_dashboard_file`` in app/main.py).
+    """
+    job = _get_job(job_id)
+    if job is None or job["state"] != "done" or job.get("audit") is None:
+        return JSONResponse(status_code=404, content={"detail": "Unknown job."})  # type: ignore[return-value]
+    name = (request.query_params.get("file") or "").strip().lower()
+    mapping = {
+        "json": ("audit_report.json", "application/json"),
+        "md": ("audit_report.md", "text/markdown"),
+        "html": ("audit_report.html", "text/html"),
+    }
+    if name not in mapping:
+        return JSONResponse(  # type: ignore[return-value]
+            status_code=400, content={"detail": "file must be json, md, or html."}
+        )
+    filename, media_type = mapping[name]
+    audit = job["audit"]
+    files = audit.get("output_files", {}) or {}
+    key = {"json": "json", "md": "markdown", "html": "html"}[name]
+    path = Path(str(files.get(key, "")))
+    if not path.is_file():
+        return JSONResponse(status_code=404, content={"detail": "File not found."})  # type: ignore[return-value]
+    return Response(
+        content=path.read_bytes(),
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+def register_routes(app: Any) -> None:
+    """Register Threat Lab routes (idempotent; skips existing paths).
+
+    Uses direct ``app.get``/``app.post`` calls to match main.py style
+    (no APIRouter anywhere in the codebase).
+    """
+    existing: set[str] = set()
+    for route in getattr(app, "routes", []):
+        path = getattr(route, "path", None)
+        if path:
+            existing.add(path)
+
+    def _add(method: str, path: str, func: Any, **kwargs: Any) -> None:
+        if path in existing:
+            return
+        getattr(app, method)(path, **kwargs)(func)
+        existing.add(path)
+
+    _add("get", "/dashboard/threat-lab", get_threat_lab_page)
+    _add("get", "/threat-lab", get_threat_lab_page)
+    _add(
+        "get",
+        "/api/threat-map",
+        wiring.get_threat_map,
+        dependencies=[Depends(require_dashboard_key)],
+    )
+    _add(
+        "get",
+        "/dashboard/agent-risk",
+        wiring.get_agent_risk,
+        dependencies=[Depends(require_dashboard_key)],
+    )
+    _add(
+        "post",
+        "/dashboard/threat-lab/api/run",
+        post_threat_lab_run,
+        dependencies=[Depends(require_dashboard_key)],
+    )
+    _add(
+        "get",
+        "/dashboard/threat-lab/api/jobs/{job_id}",
+        get_threat_lab_job,
+        dependencies=[Depends(require_dashboard_key)],
+    )
+    _add(
+        "get",
+        "/dashboard/threat-lab/api/jobs/{job_id}/result",
+        get_threat_lab_result,
+        dependencies=[Depends(require_dashboard_key)],
+    )
+    _add(
+        "get",
+        "/dashboard/threat-lab/api/jobs/{job_id}/download",
+        download_threat_lab_file,
+        dependencies=[Depends(require_dashboard_key)],
+    )
+
+
