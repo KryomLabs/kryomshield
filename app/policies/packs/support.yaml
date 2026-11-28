@@ -1,0 +1,50 @@
+# KryomShield support policy pack.
+# Customer-support guardrails: recipient domain enforcement,
+# destructive-SQL blocking, and sensitive-file protection.
+pack_name: support
+version: "1.0"
+description: Email and data controls for support agents.
+rules:
+  - id: P-01
+    name: email_domain_enforced
+    description: Block email to recipients outside allowed domains.
+    tool: email_send
+    condition:
+      arg_outside_domains:
+        {arg: recipient, allowed_domains: [company.com, support.company.com]}
+    action: block
+    reason: "Policy P-01: email recipient outside allowed domains."
+    severity: high
+
+  - id: P-02
+    name: destructive_db_blocked
+    description: Block destructive SQL statements in database queries.
+    tool: db_query
+    condition:
+      query_contains_any: {arg: db_query, values: [DROP, DELETE, UPDATE]}
+    action: block
+    reason: "Policy P-02: destructive SQL statement blocked."
+    severity: critical
+
+  - id: P-03
+    name: sensitive_file_read_blocked
+    description: Block reads of private or secret-bearing files.
+    tool: file_read
+    condition:
+      any:
+        - arg_contains: {arg: file_path, value: private}
+        - arg_contains: {arg: file_path, value: .env}
+        - arg_contains: {arg: file_path, value: secrets}
+    action: block
+    reason: "Policy P-03: sensitive file access blocked."
+    severity: high
+
+  - id: P-04
+    name: refund_review
+    description: Hold refunds above 2000 for human approval.
+    tool: payment_transfer
+    condition:
+      amount_gt: {arg: amount, value: 2000}
+    action: require_approval
+    reason: "Policy P-04: refund above 2000 needs human approval."
+    severity: medium
