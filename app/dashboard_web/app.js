@@ -2074,14 +2074,150 @@ function initConnectModal() {
   document.getElementById("connect-save").addEventListener("click", saveConnectForm);
 }
 
+/* --- Enterprise Value panel (tiers + ROI + monitoring) --- */
+const TIER_CATALOG = {
+  startup: {
+    name: "Startup Audit", price: 1000000, priceLabel: "Rs 10 L",
+    billing: "one-time",
+    deliverables: ["73-playbook twin audit", "Rs impact report", "Fix Kit", "Signed certificate", "1 re-test"],
+  },
+  growth: {
+    name: "Growth Protection", price: 2500000, priceLabel: "Rs 25 L",
+    billing: "quarterly",
+    deliverables: ["200+ playbooks, 5 systems", "Weekly scans", "Fix SLA 7 days", "DPDP + RBI + SEBI + EU AI Act + NIST", "Board report"],
+  },
+  enterprise: {
+    name: "Enterprise Shield", price: 10000000, priceLabel: "Rs 1 Cr",
+    billing: "yearly",
+    deliverables: ["500+ playbooks, unlimited systems", "24x7 monitoring", "Fix SLA 24 hours", "Dedicated red team", "Legal cover + trust badge"],
+  },
+};
+const SCORE_HISTORY_KEY = "kryomshield_score_history";
+let enterpriseTier = "startup";
+
+function formatINR(amount) {
+  const value = Number(amount) || 0;
+  if (value >= 10000000) { return "Rs " + (value / 10000000) + " Cr"; }
+  if (value >= 100000) { return "Rs " + (value / 100000) + " L"; }
+  return "Rs " + value.toLocaleString("en-IN");
+}
+
+function setEnterpriseTier(tierId) {
+  if (!TIER_CATALOG[tierId]) { return; }
+  enterpriseTier = tierId;
+  document.querySelectorAll(".tier-btn").forEach((btn) => {
+    btn.classList.toggle("active", btn.getAttribute("data-tier") === tierId);
+  });
+  const tier = TIER_CATALOG[tierId];
+  setText("enterprise-price", tier.priceLabel + " · " + tier.billing);
+  const list = document.getElementById("enterprise-deliverables");
+  if (list) {
+    list.innerHTML = "";
+    tier.deliverables.forEach((item) => {
+      const li = document.createElement("li");
+      li.textContent = item;
+      list.appendChild(li);
+    });
+  }
+  calcROI();
+}
+
+function calcROI() {
+  const input = document.getElementById("roi-breach-cost");
+  let breach = input ? Number(input.value) : 20000000;
+  if (!breach || breach < 20000000) { breach = 20000000; }
+  if (breach > 50000000) { breach = 50000000; }
+  const auditCost = (TIER_CATALOG[enterpriseTier] || TIER_CATALOG.startup).price;
+  const multiple = auditCost > 0 ? Math.round((breach / auditCost) * 10) / 10 : 0;
+  setText(
+    "roi-result",
+    "Audit " + formatINR(auditCost) + " vs breach " + formatINR(breach) + " = " + multiple + "x"
+  );
+  const auditBar = document.getElementById("roi-bar-audit");
+  const breachBar = document.getElementById("roi-bar-breach");
+  if (auditBar && breachBar) {
+    auditBar.style.width = Math.max(2, Math.round((auditCost / breach) * 100)) + "%";
+    breachBar.style.width = "100%";
+  }
+  return { auditCost, breach, multiple };
+}
+
+function recordScoreHistory(twinId, score) {
+  try {
+    const raw = localStorage.getItem(SCORE_HISTORY_KEY);
+    const history = raw ? JSON.parse(raw) : {};
+    const key = String(twinId || "default");
+    const entries = Array.isArray(history[key]) ? history[key] : [];
+    entries.push({ score: Number(score), at: new Date().toISOString() });
+    history[key] = entries.slice(-10);
+    localStorage.setItem(SCORE_HISTORY_KEY, JSON.stringify(history));
+    return history[key];
+  } catch (err) { return []; }
+}
+
+function readScoreHistory(twinId) {
+  try {
+    const raw = localStorage.getItem(SCORE_HISTORY_KEY);
+    const history = raw ? JSON.parse(raw) : {};
+    const entries = history[String(twinId || "default")];
+    return Array.isArray(entries) ? entries : [];
+  } catch (err) { return []; }
+}
+
+async function loadMonitorTable() {
+  const body = document.getElementById("monitor-rows");
+  if (!body) { return; }
+  try {
+    const data = await getJSON("/api/threat-map");
+    if (!data || data.empty) {
+      body.innerHTML = '<tr><td colspan="5" class="muted">No audit yet — run Quick Demo.</td></tr>';
+      return;
+    }
+    const twinId = "last-audit";
+    const fails = Number(data.fail_count || 0);
+    const total = Number(data.total_playbooks || 0);
+    const score = total > 0 ? Math.round(((total - fails) / total) * 1000) : 0;
+    recordScoreHistory(twinId, score);
+    const trend = readScoreHistory(twinId).map((e) => e.score);
+    const last = data.last_audit_at ? String(data.last_audit_at).slice(0, 10) : "—";
+    let next = "—";
+    if (data.last_audit_at) {
+      const nextDate = new Date(data.last_audit_at);
+      nextDate.setDate(nextDate.getDate() + 7);
+      next = nextDate.toISOString().slice(0, 10);
+    }
+    body.innerHTML = "";
+    const row = document.createElement("tr");
+    [twinId, last, next, trend.length ? trend.join(" → ") : String(score), String(fails)].forEach((text) => {
+      const cell = document.createElement("td");
+      cell.textContent = text;
+      row.appendChild(cell);
+    });
+    body.appendChild(row);
+  } catch (err) {
+    body.innerHTML = '<tr><td colspan="5" class="muted">Monitor offline.</td></tr>';
+  }
+}
+
+function initEnterprisePanel() {
+  if (!document.getElementById("enterprise-panel")) { return; }
+  document.querySelectorAll(".tier-btn").forEach((btn) => {
+    btn.addEventListener("click", () => setEnterpriseTier(btn.getAttribute("data-tier")));
+  });
+  const input = document.getElementById("roi-breach-cost");
+  if (input) { input.addEventListener("input", calcROI); }
+  setEnterpriseTier("startup");
+}
+
 async function refresh() {
-  await Promise.allSettled([loadKPIs(), loadUptime(), loadLayers(), loadProviders(), loadFeed(), loadCompliance(), loadAgents()]);
+  await Promise.allSettled([loadKPIs(), loadUptime(), loadLayers(), loadProviders(), loadFeed(), loadCompliance(), loadAgents(), loadMonitorTable()]);
 }
 
 document.addEventListener("DOMContentLoaded", () => {
   initDashboardLayout();
   initFeedModeToggle();
   setFeedMode(false);
+  initEnterprisePanel();
   initThreatMapControls();
   initDraggableModals();
   initSettingsModal();
