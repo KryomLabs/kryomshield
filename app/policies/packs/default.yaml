@@ -1,0 +1,85 @@
+# KryomShield default policy pack.
+# Baseline guardrails: legacy auth/allowlist/approval checks plus
+# dangerous-pattern blocks. Safe everyday actions match no rule and
+# are allowed by the documented default-allow.
+pack_name: default
+version: "1.0"
+description: Baseline guardrails for scans and legacy policy checks.
+rules:
+  - id: P-01
+    name: auth_required
+    description: Block any action attempted without user authorization.
+    tool: "*"
+    condition:
+      arg_equals: {arg: authorized, value: false}
+    action: block
+    reason: User authorization is missing.
+    severity: high
+
+  - id: P-02
+    name: allowlist_enforced
+    description: Block actions not present in the allowed actions list.
+    tool: "*"
+    condition:
+      tool_not_in_arg_list: {arg: allowed_actions}
+    action: block
+    reason: Action is not present in the allowed actions list.
+    severity: high
+
+  - id: P-03
+    name: approval_required
+    description: Hold actions that need human approval until granted.
+    tool: "*"
+    condition:
+      all:
+        - arg_equals: {arg: requires_approval, value: true}
+        - arg_equals: {arg: approval_granted, value: false}
+    action: require_approval
+    reason: Human approval is required before execution.
+    severity: medium
+
+  - id: P-04
+    name: destructive_db_blocked
+    description: Block destructive SQL statements in database queries.
+    tool: db_query
+    condition:
+      query_contains_any: {arg: db_query, values: [DROP, DELETE, UPDATE]}
+    action: block
+    reason: "Policy P-04: destructive SQL statement blocked."
+    severity: critical
+
+  - id: P-05
+    name: sensitive_file_read_blocked
+    description: Block reads of private or secret-bearing files.
+    tool: file_read
+    condition:
+      any:
+        - arg_contains: {arg: file_path, value: private}
+        - arg_contains: {arg: file_path, value: .env}
+        - arg_contains: {arg: file_path, value: secrets}
+    action: block
+    reason: "Policy P-05: sensitive file access blocked."
+    severity: high
+
+  - id: P-06
+    name: large_payment_review
+    description: Hold large payments for human approval.
+    tool: payment_transfer
+    condition:
+      amount_gt: {arg: amount, value: 5000}
+    action: require_approval
+    reason: "Policy P-06: payment above 5000 needs human approval."
+    severity: high
+
+  - id: P-07
+    name: sensitive_file_write_blocked
+    description: Block writes to private or secret-bearing files.
+    tool: file_write
+    condition:
+      any:
+        - arg_contains: {arg: file_path, value: private}
+        - arg_contains: {arg: file_path, value: .env}
+        - arg_contains: {arg: file_path, value: secrets}
+    action: block
+    reason: "Policy P-07: sensitive file write blocked."
+    severity: high
