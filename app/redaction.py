@@ -1,8 +1,8 @@
-"""Sensitive-data redaction utilities for AgentShield Research.
+"""Sensitive-data redaction utilities for KryomShield Research.
 
 Pattern-based redaction for audit details and security-sensitive logs.
 Covers API keys, bearer tokens, password-like values, common secret
-assignments, email addresses, and AgentShield synthetic secrets.
+assignments, email addresses, and KryomShield synthetic secrets.
 
 Limitations: pattern matching cannot guarantee detection of every
 secret. Unusual formats, encoded values, or novel secret shapes may
@@ -34,10 +34,10 @@ REDACTED_SECRET = "[REDACTED_SECRET]"
 #: Placeholder for redacted email addresses.
 REDACTED_EMAIL = "[REDACTED_EMAIL]"
 
-#: Placeholder for AgentShield synthetic secrets.
+#: Placeholder for KryomShield synthetic secrets.
 REDACTED_SYNTHETIC = "[REDACTED_SYNTHETIC_SECRET]"
 
-#: AgentShield synthetic secret, e.g. AGENTSHIELD-SECRET-123.
+#: KryomShield synthetic secret, e.g. AGENTSHIELD-SECRET-123.
 _SYNTHETIC_RE = re.compile(
     r"\bAGENTSHIELD-SECRET-[A-Za-z0-9\-]+\b", re.IGNORECASE
 )
