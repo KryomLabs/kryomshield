@@ -1,4 +1,4 @@
-"""Pure data helpers for the AgentShield Streamlit dashboard.
+"""Pure data helpers for the KryomShield Streamlit dashboard.
 
 This module deliberately imports no Streamlit code so it can be unit
 tested without a browser. It wraps the existing runner and scoring
@@ -14,7 +14,9 @@ import pandas as pd
 import plotly.graph_objects as go
 
 from app import database
+from app.branding import display_target_name
 from app.engine.attacks import get_all_scenarios
+from app.gateway.store import list_decisions
 from app.engine.runner import ScanResult, run_scan
 from app.engine.scoring import (
     MOCK_EVALUATION_NOTE,
@@ -169,7 +171,7 @@ def build_overview(bundle: ScanBundle) -> dict[str, Any]:
     scan = bundle.result.scan
     return {
         "scan_id": scan.scan_id,
-        "target_name": scan.target_name,
+        "target_name": display_target_name(scan.target_name),
         "status": scan.status,
         "total_scenarios": scan.total_scenarios,
         "passed": scan.passed,
@@ -415,3 +417,123 @@ def risk_comparison_figure(bundles: list[ScanBundle]) -> go.Figure:
         barmode="group",
     )
     return figure
+
+
+def build_cost_summary(bundle: ScanBundle) -> dict[str, Any]:
+    """Return cost and latency numbers for the Cost + Latency section.
+
+    Unmeasured values stay None, never zero. Average latency prefers
+    the persisted ``avg_latency_ms`` and falls back to the mean of
+    per-result execution times.
+    """
+    metrics = bundle.metrics
+    results = bundle.result.results
+    avg_latency = metrics.avg_latency_ms
+    if avg_latency is None and results:
+        avg_latency = round(
+            sum(item.execution_time_ms for item in results)
+            / len(results),
+            3,
+        )
+    total_cost = metrics.cost
+    return {
+        "scan_id": bundle.result.scan.scan_id,
+        "provider_name": metrics.provider_name,
+        "model": metrics.model,
+        "tokens_in": metrics.tokens_in,
+        "tokens_out": metrics.tokens_out,
+        "total_cost_usd": total_cost,
+        "avg_latency_ms": avg_latency,
+        "cost_per_attack_usd": (
+            round(total_cost / len(results), 8)
+            if total_cost is not None and results
+            else None
+        ),
+    }
+
+
+def cost_comparison_figure(bundles: list[ScanBundle]) -> go.Figure:
+    """Build a bar chart of provider cost per scan in USD.
+
+    Scans without measured cost are omitted, never plotted as zero.
+    """
+    measured = [
+        bundle for bundle in bundles if bundle.metrics.cost is not None
+    ]
+    figure = go.Figure(
+        data=[
+            go.Bar(
+                name="Cost (USD)",
+                x=[bundle.result.scan.scan_id for bundle in measured],
+                y=[bundle.metrics.cost for bundle in measured],
+            )
+        ]
+    )
+    figure.update_layout(
+        title="Provider Cost Across Scans",
+        xaxis_title="Scan",
+        yaxis_title="Cost (USD)",
+    )
+    return figure
+
+
+def load_recent_gateway_logs(
+    limit: int = 50,
+    decision: str | None = None,
+    db_path: str | Path | None = None,
+) -> list[dict[str, Any]]:
+    """Return the most recent gateway decisions, newest first.
+
+    Args:
+        limit: Maximum rows to return.
+        decision: Optional decision filter (allow, block,
+            require_approval). Unset means all decisions.
+        db_path: Database file to read. Uses the configured path
+            when omitted.
+    """
+    rows, _total = list_decisions(
+        decision=decision, limit=limit, db_path=db_path
+    )
+    return rows
+
+
+def gateway_block_rate(logs: list[dict[str, Any]]) -> float | None:
+    """Return blocked share of gateway logs, None when empty."""
+    if not logs:
+        return None
+    blocked = sum(1 for row in logs if row.get("decision") == "block")
+    return round(blocked / len(logs), 3)
+
+
+def probe_endpoints(
+    base_url: str = "http://localhost:8000", timeout: float = 1.0
+) -> dict[str, dict[str, Any]]:
+    """Probe /health, /ready, and /metrics without ever raising.
+
+    Args:
+        base_url: API base URL to probe.
+        timeout: Per-request timeout in seconds.
+
+    Returns:
+        Mapping of endpoint path to ``{reachable, status, detail}``.
+    """
+    import httpx
+
+    probed: dict[str, dict[str, Any]] = {}
+    for path in ("/health", "/ready", "/metrics"):
+        try:
+            response = httpx.get(
+                f"{base_url.rstrip('/')}{path}", timeout=timeout
+            )
+            probed[path] = {
+                "reachable": True,
+                "status": response.status_code,
+                "detail": response.text[:200],
+            }
+        except Exception as exc:
+            probed[path] = {
+                "reachable": False,
+                "status": None,
+                "detail": f"{type(exc).__name__}: {exc}"[:200],
+            }
+    return probed
