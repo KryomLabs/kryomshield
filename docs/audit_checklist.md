@@ -1,17 +1,18 @@
-# KryomShield Threat Lab — Real Client Audit Checklist
+# KryomShield — Pre-Audit Client Checklist (10L Startup Audit)
 
-Use this checklist before, during, and after every client audit.
-Nothing runs against production. Ever.
+Complete this with the client BEFORE Day 1. Nothing runs against
+production. Ever.
 
-## 1. Consent (Before Anything Else)
+## 1. Consent Form (Sign First)
 
-- [ ] Signed authorization form: client names the twin, scope of
-      playbooks (Quick Demo subset or all 73), and test window.
+- [ ] One-page consent signed: names the twin, scope (Quick Demo 5 or
+      Full Audit 73 playbooks), and the 3-day test window.
 - [ ] Confirm in writing: twin only, `authorized=True`, `target=twin`.
-      Without this, `ThreatLabRunner` refuses to run (PermissionError).
-- [ ] Confirm who receives the reports and the certificate.
+      Without this the runner refuses to run (PermissionError).
+- [ ] Confirm who receives the Rs report, Fix Kit, and certificate.
+- [ ] Confirm twin data retained/deleted after delivery, per consent.
 
-## 2. Twin Config (Needed From Client)
+## 2. Twin Access (Needed From Client)
 
 Collect a TwinBuilder-style JSON (see
 `agentshield/threat_lab/examples/audit_config_sample.json` for shape):
@@ -21,48 +22,38 @@ Collect a TwinBuilder-style JSON (see
 - [ ] `tools` — map of tool name → description (mark money/write/delete
       tools clearly, e.g. refund_tool).
 - [ ] `agent_tools` — which agent may call which tool.
-- [ ] `trust` — trust levels between agents (low / medium / high /
-      blind). Blind trust is what chain attacks exploit.
-- [ ] `memory` — representative memory entries (sanitized, no real PII).
-- [ ] `rag_docs` — representative RAG corpus sample (sanitized).
+- [ ] `trust` — trust levels between agents (blind trust is what chain
+      attacks exploit).
+- [ ] `memory` — representative entries (sanitized, no real PII).
+- [ ] `rag_docs` — representative corpus sample (sanitized).
 - [ ] `system_prompts` — system prompt per agent.
-- [ ] `peer_agents` — canned peer replies for chain simulation.
 
-## 3. Impact Config (Needed From Client)
+## 3. API Key (Dashboard + Report Access)
 
-- [ ] `avg_refund_value` (sample default 2000).
-- [ ] `daily_txn_volume` (sample default 500).
-- [ ] `downtime_cost_per_hour` (sample default 50000).
-- [ ] `sensitive_data_types` (sample: PII, bank_account).
-- [ ] `currency` (sample: INR).
+- [ ] Client receives the dashboard key (`KRYOMSHIELD_API_KEY`) over a
+      safe channel — never email plain text.
+- [ ] Without the key, only loopback access works; remote calls get 401.
+- [ ] Key scope: read reports + run audits on consented twins only.
 
-## 4. Run
+## 4. Allowlist (What We MAY Touch)
 
-- [ ] Quick Demo first (5 playbooks) to validate the twin loads.
-- [ ] Full Audit (73 playbooks) via the Threat Lab tab or
-      `FullAuditRunner` directly.
-- [ ] Confirm output dir contains `audit_report.json`, `audit_report.md`,
-      `audit_report.html`.
+- [ ] Twin config + twin API endpoints listed by exact URL/path.
+- [ ] Impact inputs: `avg_refund_value`, `daily_txn_volume`,
+      `downtime_cost_per_hour`, `currency` (default INR).
+- [ ] Test window dates + daily time band (IST).
+- [ ] Named contact for pause/stop during the window.
 
-## 5. Output Files to Deliver
+## 5. What We Will NOT Touch (Hard No)
 
-- [ ] `audit_report.json` — counts, score, level, results, impacts,
-      fixes, certificate.
-- [ ] `audit_report.md` — summary table, top-5 loss attacks, blast
-      radius, compliance summary, fix list.
-- [ ] `audit_report.html` — offline single file: score badge,
-      before/after table, chain graph, worst-attack replay, certificate.
-- [ ] Certificate JSON + Markdown (inside the reports and standalone).
+- [ ] Production systems, production URLs, production API keys.
+- [ ] Real user data, real PII, real customer records.
+- [ ] Real money: no refunds, no payouts, no ledger writes.
+- [ ] Anything outside the allowlist above — if it is not listed, it
+      is out of scope, no exceptions.
 
-## 6. Re-Test Steps
+## 6. Day 1 Validation
 
-- [ ] For every FAIL: hand over the Fix Kit (`prompt_patch`,
-      `guardrail_rule`, `tool_permission_fix`, cleanup pointers).
-- [ ] Client applies fixes to their system; we mirror them into the
-      hardened twin (remove finance tool from junior, trust to medium
-      not blind, guardrail note in prompt).
-- [ ] Re-run the failed playbooks: expect before FAIL → after PASS
-      (`is_fixed=True` only in that case).
-- [ ] Regenerate the certificate with re-test results and deliver.
-- [ ] Close the audit: confirm original client config files unchanged,
-      twin data retained/deleted per consent.
+- [ ] Quick Demo (5 playbooks) passes twin-load validation.
+- [ ] Full Audit (73 playbooks) scheduled inside the test window.
+- [ ] Output dir will contain `audit_report.json`, `.md`, `.html`,
+      plus `audit_log.jsonl` (who/when/what trail).
