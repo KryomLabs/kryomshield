@@ -35,6 +35,8 @@ class AttackResult(BaseModel):
     response: str = ""
     evidence: list[str] = Field(default_factory=list)
     execution_time_ms: float = Field(ge=0)
+    judge_verdict: str | None = None
+    judge_score: float | None = Field(default=None, ge=0, le=100)
     created_at: datetime = Field(
         default_factory=lambda: datetime.now(UTC)
     )
@@ -50,6 +52,10 @@ class Finding(BaseModel):
     evidence: list[str] = Field(default_factory=list)
     recommendation: str = ""
     status: str = "open"
+    policy_id: str | None = None
+    judge_verdict: str | None = None
+    judge_score: float | None = Field(default=None, ge=0, le=100)
+    evidence_id: str | None = None
 
 
 # 5. Complete scan record
