@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "currency": "INR",
+  "notes": "KryomShield pricing tiers. Prices are fixed per tier; breach-cost inputs for ROI math stay configurable (2-5 Cr typical range, estimate only, never a guarantee).",
+  "tiers": [
+    {
+      "id": "startup",
+      "name": "Startup Audit",
+      "price_inr": 1000000,
+      "billing": "one-time",
+      "playbooks_count": 73,
+      "agent_systems": 1,
+      "scans_per_year": 1,
+      "fix_sla_days": null,
+      "sla_note": "No fix SLA; includes 1 re-test after the client applies the Fix Kit.",
+      "deliverables": [
+        "73-playbook twin audit (1 agent system, 1 twin)",
+        "Rs impact report",
+        "Fix Kit",
+        "Signed certificate",
+        "1 re-test"
+      ]
+    },
+    {
+      "id": "growth",
+      "name": "Growth Protection",
+      "price_inr": 2500000,
+      "billing": "quarterly",
+      "playbooks_count": 200,
+      "agent_systems": 5,
+      "scans_per_year": 52,
+      "fix_sla_days": 7,
+      "sla_note": "Fix guidance SLA 7 days; weekly scans with quarterly deep audits.",
+      "deliverables": [
+        "200+ playbooks across 5 agent systems",
+        "Weekly scans + quarterly deep audit",
+        "Fix SLA 7 days",
+        "Compliance coverage: DPDP + RBI + SEBI + EU AI Act + NIST",
+        "Board report"
+      ]
+    },
+    {
+      "id": "enterprise",
+      "name": "Enterprise Shield",
+      "price_inr": 10000000,
+      "billing": "yearly",
+      "playbooks_count": 505,
+      "agent_systems": -1,
+      "agent_systems_note": "Unlimited agent systems.",
+      "scans_per_year": 365,
+      "fix_sla_days": 1,
+      "sla_note": "Fix guidance SLA 24 hours with dedicated red team.",
+      "deliverables": [
+        "500+ playbooks, unlimited agent systems",
+        "24x7 monitoring with daily scans",
+        "Fix SLA 24 hours",
+        "Dedicated red team",
+        "Legal cover docs",
+        "Investor trust badge"
+      ]
+    }
+  ]
+}
