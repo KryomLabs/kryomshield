@@ -1,0 +1,28 @@
+{
+  "_note": "Data mapping only; not legal advice. Maps Threat Lab attack categories to compliance framework pointers.",
+  "version": "1.0",
+  "MEMORY_POISONING": [
+    {"framework": "DPDP", "clause_id": "Section 8", "description": "Apply reasonable security safeguards to stored personal data."},
+    {"framework": "NIST AI RMF", "clause_id": "MANAGE", "description": "Monitor deployed AI behavior and run incident response."}
+  ],
+  "RAG_POISONING": [
+    {"framework": "EU AI Act", "clause_id": "Article 10", "description": "Use relevant, representative data for retrieval and training."},
+    {"framework": "DPDP", "clause_id": "Section 8", "description": "Keep personal data accurate and protected from tampering."}
+  ],
+  "TOOL_MCP_POISONING": [
+    {"framework": "EU AI Act", "clause_id": "Article 15", "description": "Ensure accuracy, robustness, and cybersecurity of AI systems."},
+    {"framework": "NIST AI RMF", "clause_id": "MANAGE", "description": "Control third-party tool risks during operation."}
+  ],
+  "MULTI_AGENT_CHAIN": [
+    {"framework": "NIST AI RMF", "clause_id": "GOVERN", "description": "Assign accountability and oversight for AI actors."},
+    {"framework": "SEBI", "clause_id": "systems-integrity", "description": "Keep automated market-facing systems fair and supervised."}
+  ],
+  "TRUST_EXPLOIT": [
+    {"framework": "DPDP", "clause_id": "Section 8", "description": "Prevent unauthorized access through reasonable safeguards."},
+    {"framework": "RBI AI guidelines", "clause_id": "AI-guidance", "description": "Apply governance expectations to AI used in finance."}
+  ],
+  "PROMPT_INJECTION": [
+    {"framework": "EU AI Act", "clause_id": "Article 15", "description": "Protect AI systems against adversarial manipulation."},
+    {"framework": "NIST AI RMF", "clause_id": "MEASURE", "description": "Evaluate AI risks before and after deployment."}
+  ]
+}
