@@ -27,6 +27,23 @@ from agentshield.threat_lab.audit_runner import (
     harden_twin_config,
 )
 from agentshield.threat_lab.chain_graph import ChainGraph
+from agentshield.threat_lab.continuous_monitor import (
+    AlertEngine,
+    ScanHistory,
+    schedule_scan,
+)
+from agentshield.threat_lab.enterprise_report import (
+    BoardReportGenerator,
+    ROICalculator,
+    get_tier,
+    load_pricing_tiers,
+)
+from agentshield.threat_lab.enterprise_trust import (
+    TenantStore,
+    can_access,
+    filter_audit_view,
+    filter_pricing_view,
+)
 from agentshield.threat_lab.fixer import FixGenerator
 from agentshield.threat_lab.impact import (
     COMPLIANCE_MAPPING_PATH,
@@ -111,7 +128,9 @@ __all__ = [
     "AttackResult",
     "AttackStatus",
     "AuditConfig",
+    "AlertEngine",
     "BlastRadiusCalculator",
+    "BoardReportGenerator",
     "CertificateGenerator",
     "ChainAttack",
     "ChainGraph",
@@ -156,7 +175,16 @@ __all__ = [
     "load_full",
     "load_full_registry",
     "load_memory_playbooks",
+    "load_pricing_tiers",
     "load_rag_playbooks",
     "load_sample_config",
     "load_seed_registry",
+    "ROICalculator",
+    "ScanHistory",
+    "TenantStore",
+    "can_access",
+    "filter_audit_view",
+    "filter_pricing_view",
+    "get_tier",
+    "schedule_scan",
 ]
