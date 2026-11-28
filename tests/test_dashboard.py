@@ -56,7 +56,7 @@ def test_build_overview_values():
     overview = build_overview(run_scan_bundle())
 
     assert overview["scan_id"] == "scan-001"
-    assert overview["target_name"] == "AgentShield Mock Agent"
+    assert overview["target_name"] == "KryomShield Mock Agent"
     assert overview["status"] == "completed"
     assert overview["total_scenarios"] == 5
     assert overview["passed"] == 4
