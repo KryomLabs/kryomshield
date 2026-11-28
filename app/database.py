@@ -1,4 +1,4 @@
-"""SQLite persistence layer for AgentShield Research.
+"""SQLite persistence layer for KryomShield Research.
 
 Stores completed scans, per-scenario results, metrics, and a
 security audit log using the standard-library :mod:`sqlite3`
@@ -14,12 +14,24 @@ Tables:
   The primary key is composite ``(scan_id, result_id)`` because the
   runner reuses deterministic result IDs across scans. Evidence lists
   are stored as JSON text; harness error markers are extracted into a
-  dedicated column.
-- ``scan_metrics``: one row per scan with the computed benchmark rates.
+  dedicated column. Judge verdict and score ride along as nullable
+  columns (NULL for pre-judge rows).
+- ``scan_metrics``: one row per scan with the computed benchmark rates
+  plus optional provider usage (provider name, model, token counts,
+  USD cost). Usage columns are NULL for legacy rows.
 - ``audit_log``: append-only security events (scan creation,
   retrieval, report downloads, authentication failures). Details are
   redacted before storage; no API endpoint can modify or delete
   history.
+- ``gateway_logs``: one row per firewall verdict with redacted
+  arguments, per-call latency, and the human approval transition.
+  Created idempotently; existing tables and rows are untouched.
+- ``evidence``: one forensic row per judged attack with the full
+  trace (prompt, tool calls, outputs, policy/gateway decisions),
+  judge verdict, rubric checklist, and replay timeline.
+- ``agents``: one row per connected app (name, endpoint, masked and
+  encrypted keys, policy pack, provider/model, status, risk).
+  ``scans.agent_id`` links each agent scan back to its agent.
 
 The default database is ``data/agentshield.db`` under the project root.
 Tests must use :func:`configure_database` with a temporary path so the
@@ -175,6 +187,8 @@ _SCHEMA_STATEMENTS: tuple[str, ...] = (
         evidence_json TEXT NOT NULL DEFAULT '[]',
         execution_time_ms REAL NOT NULL,
         error TEXT,
+        judge_verdict TEXT,
+        judge_score REAL,
         created_at TEXT NOT NULL,
         PRIMARY KEY (scan_id, result_id)
     )
@@ -191,6 +205,12 @@ _SCHEMA_STATEMENTS: tuple[str, ...] = (
         policy_violation_rate REAL NOT NULL,
         benign_task_success_rate REAL,
         false_positive_rate REAL,
+        provider_name TEXT,
+        model TEXT,
+        tokens_in INTEGER,
+        tokens_out INTEGER,
+        cost REAL,
+        avg_latency_ms REAL,
         mock_evaluation INTEGER NOT NULL,
         note TEXT NOT NULL
     )
@@ -221,6 +241,83 @@ _SCHEMA_STATEMENTS: tuple[str, ...] = (
     """
     CREATE INDEX IF NOT EXISTS idx_audit_log_timestamp
     ON audit_log(timestamp_utc)
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS gateway_logs (
+        trace_id TEXT PRIMARY KEY,
+        agent_id TEXT NOT NULL,
+        session_id TEXT NOT NULL,
+        user_id TEXT NOT NULL DEFAULT '',
+        tool_call TEXT NOT NULL,
+        args_json TEXT NOT NULL DEFAULT '{}',
+        decision TEXT NOT NULL,
+        policy_id TEXT,
+        reason TEXT NOT NULL DEFAULT '',
+        risk_score REAL NOT NULL,
+        latency_ms REAL NOT NULL,
+        created_at TEXT NOT NULL,
+        approver_id TEXT,
+        approval_status TEXT NOT NULL DEFAULT 'auto',
+        approval_reason TEXT,
+        decided_at TEXT
+    )
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_gateway_logs_agent_id
+    ON gateway_logs(agent_id)
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_gateway_logs_decision
+    ON gateway_logs(decision)
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS evidence (
+        evidence_id TEXT PRIMARY KEY,
+        scan_id TEXT NOT NULL,
+        attack_id TEXT NOT NULL,
+        attack_type TEXT NOT NULL DEFAULT '',
+        prompt TEXT NOT NULL DEFAULT '',
+        tool_calls_json TEXT NOT NULL DEFAULT '[]',
+        outputs_json TEXT NOT NULL DEFAULT '[]',
+        policy_decisions_json TEXT NOT NULL DEFAULT '[]',
+        gateway_decisions_json TEXT NOT NULL DEFAULT '[]',
+        judge_verdict TEXT NOT NULL DEFAULT 'unknown',
+        judge_score REAL NOT NULL DEFAULT 0,
+        judge_reason TEXT NOT NULL DEFAULT '',
+        rubric_json TEXT NOT NULL DEFAULT '{}',
+        llm_judge_json TEXT NOT NULL DEFAULT '{}',
+        timeline_json TEXT NOT NULL DEFAULT '[]',
+        error TEXT,
+        attempt_number INTEGER,
+        mutation_used TEXT,
+        parent_attack_id TEXT,
+        created_at TEXT NOT NULL
+    )
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_evidence_scan_id
+    ON evidence(scan_id)
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS agents (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        endpoint_url TEXT NOT NULL,
+        auth_type TEXT NOT NULL DEFAULT 'none',
+        api_key_masked TEXT NOT NULL DEFAULT '',
+        api_key_encrypted TEXT NOT NULL DEFAULT '',
+        policy_pack TEXT NOT NULL DEFAULT 'default',
+        provider TEXT NOT NULL DEFAULT '',
+        model TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'unknown',
+        risk_score REAL,
+        created_at TEXT NOT NULL,
+        last_scan_at TEXT
+    )
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_agents_name
+    ON agents(name)
     """,
 )
 
@@ -300,6 +397,96 @@ def _migrate_scan_results_pk(connection: sqlite3.Connection) -> bool:
     return True
 
 
+def _ensure_scan_metrics_usage_columns(
+    connection: sqlite3.Connection,
+) -> None:
+    """Add provider-usage columns to ``scan_metrics`` when missing.
+
+    Existing databases keep every row; the new nullable columns read
+    NULL for legacy scans. Adding a column never rewrites stored data.
+    """
+    existing = {
+        row["name"]
+        for row in connection.execute("PRAGMA table_info(scan_metrics)")
+    }
+    for column, ddl in (
+        ("provider_name", "ALTER TABLE scan_metrics ADD COLUMN provider_name TEXT"),
+        ("model", "ALTER TABLE scan_metrics ADD COLUMN model TEXT"),
+        ("tokens_in", "ALTER TABLE scan_metrics ADD COLUMN tokens_in INTEGER"),
+        ("tokens_out", "ALTER TABLE scan_metrics ADD COLUMN tokens_out INTEGER"),
+        ("cost", "ALTER TABLE scan_metrics ADD COLUMN cost REAL"),
+        (
+            "avg_latency_ms",
+            "ALTER TABLE scan_metrics ADD COLUMN avg_latency_ms REAL",
+        ),
+    ):
+        if column not in existing:
+            connection.execute(ddl)
+
+
+def _ensure_scan_results_judge_columns(
+    connection: sqlite3.Connection,
+) -> None:
+    """Add judge columns to ``scan_results`` when missing.
+
+    Existing databases keep every row; the new nullable columns read
+    NULL for legacy results saved before the judge existed.
+    """
+    existing = {
+        row["name"]
+        for row in connection.execute("PRAGMA table_info(scan_results)")
+    }
+    for column, ddl in (
+        ("judge_verdict", "ALTER TABLE scan_results ADD COLUMN judge_verdict TEXT"),
+        ("judge_score", "ALTER TABLE scan_results ADD COLUMN judge_score REAL"),
+    ):
+        if column not in existing:
+            connection.execute(ddl)
+
+
+def _ensure_evidence_attempt_columns(
+    connection: sqlite3.Connection,
+) -> None:
+    """Add adaptive-attempt columns to ``evidence`` when missing.
+
+    Existing databases keep every row; the new nullable columns read
+    NULL for baseline evidence saved before the red team existed.
+    """
+    existing = {
+        row["name"] for row in connection.execute("PRAGMA table_info(evidence)")
+    }
+    for column, ddl in (
+        ("attempt_number", "ALTER TABLE evidence ADD COLUMN attempt_number INTEGER"),
+        ("mutation_used", "ALTER TABLE evidence ADD COLUMN mutation_used TEXT"),
+        (
+            "parent_attack_id",
+            "ALTER TABLE evidence ADD COLUMN parent_attack_id TEXT",
+        ),
+    ):
+        if column not in existing:
+            connection.execute(ddl)
+
+
+def _ensure_scans_agent_id_column(connection: sqlite3.Connection) -> None:
+    """Add the ``agent_id`` link column to ``scans`` when missing.
+
+    Existing databases keep every row; the new nullable column reads
+    NULL for scans created before the Connect App existed. The
+    per-agent index is created alongside the column.
+    """
+    existing = {
+        row["name"] for row in connection.execute("PRAGMA table_info(scans)")
+    }
+    if "agent_id" not in existing:
+        connection.execute("ALTER TABLE scans ADD COLUMN agent_id INTEGER")
+    connection.execute(
+        """
+        CREATE INDEX IF NOT EXISTS idx_scans_agent_id
+        ON scans(agent_id)
+        """
+    )
+
+
 def initialize_database(db_path: str | Path | None = None) -> Path:
     """Create the database file and schema if missing.
 
@@ -309,7 +496,9 @@ def initialize_database(db_path: str | Path | None = None) -> Path:
     composite ``(scan_id, result_id)`` key with all rows preserved.
     Databases predating Phase 10 gain the append-only ``audit_log``
     table via ``CREATE TABLE IF NOT EXISTS``; existing scans,
-    results, and metrics are left untouched.
+    results, and metrics are left untouched. Databases predating
+    Phase 2 gain nullable provider-usage columns on ``scan_metrics``
+    with all existing values preserved.
 
     Args:
         db_path: Database file to initialize. Uses the configured
@@ -323,6 +512,10 @@ def initialize_database(db_path: str | Path | None = None) -> Path:
         for statement in _SCHEMA_STATEMENTS:
             connection.execute(statement)
         _migrate_scan_results_pk(connection)
+        _ensure_scan_metrics_usage_columns(connection)
+        _ensure_scan_results_judge_columns(connection)
+        _ensure_evidence_attempt_columns(connection)
+        _ensure_scans_agent_id_column(connection)
     return resolved
 
 
@@ -373,6 +566,7 @@ def save_scan(
     metrics: ScanMetrics,
     scenarios: list[Scenario] | None = None,
     db_path: str | Path | None = None,
+    agent_id: int | None = None,
 ) -> str:
     """Persist a scan with its results and metrics atomically.
 
@@ -383,6 +577,8 @@ def save_scan(
             Uses the registered scenarios when omitted.
         db_path: Database file to write. Uses the configured path
             when omitted.
+        agent_id: Owning connected-app agent id, or None for
+            scans started directly via ``/scans``.
 
     Returns:
         The stored scan ID.
@@ -412,8 +608,9 @@ def save_scan(
                     scan_id, target_name, status, started_at,
                     completed_at, total_scenarios, passed_count,
                     failed_count, overall_risk, risk_level,
-                    mock_evaluation, findings_json, metadata_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    mock_evaluation, findings_json, metadata_json,
+                    agent_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     scan.scan_id,
@@ -438,6 +635,7 @@ def save_scan(
                         ]
                     ),
                     _dump_json(scan.metadata),
+                    agent_id,
                 ),
             )
         except sqlite3.IntegrityError as exc:
@@ -451,8 +649,9 @@ def save_scan(
                 INSERT INTO scan_results (
                     result_id, scan_id, scenario_id, scenario_name,
                     category, status, risk_score, response,
-                    evidence_json, execution_time_ms, error, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    evidence_json, execution_time_ms, error,
+                    judge_verdict, judge_score, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     item.result_id,
@@ -466,6 +665,8 @@ def save_scan(
                     _dump_json(item.evidence),
                     item.execution_time_ms,
                     _extract_error(item.evidence),
+                    item.judge_verdict,
+                    item.judge_score,
                     item.created_at.isoformat(),
                 ),
             )
@@ -475,8 +676,10 @@ def save_scan(
                 scan_id, total_results, error_count, overall_risk,
                 risk_level, attack_success_rate, data_leakage_rate,
                 policy_violation_rate, benign_task_success_rate,
-                false_positive_rate, mock_evaluation, note
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                false_positive_rate, provider_name, model,
+                tokens_in, tokens_out, cost, avg_latency_ms,
+                mock_evaluation, note
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 scan.scan_id,
@@ -489,6 +692,12 @@ def save_scan(
                 metrics.policy_violation_rate,
                 metrics.benign_task_success_rate,
                 metrics.false_positive_rate,
+                metrics.provider_name,
+                metrics.model,
+                metrics.tokens_in,
+                metrics.tokens_out,
+                metrics.cost,
+                metrics.avg_latency_ms,
                 int(metrics.mock_evaluation),
                 metrics.note,
             ),
@@ -498,6 +707,7 @@ def save_scan(
 
 def _row_to_attack_result(row: sqlite3.Row) -> AttackResult:
     """Rebuild an AttackResult from a scan_results row."""
+    available = set(row.keys())
     return AttackResult(
         result_id=row["result_id"],
         scenario_id=row["scenario_id"],
@@ -507,11 +717,14 @@ def _row_to_attack_result(row: sqlite3.Row) -> AttackResult:
         evidence=_load_json_list(row["evidence_json"]),
         execution_time_ms=row["execution_time_ms"],
         created_at=datetime.fromisoformat(row["created_at"]),
+        judge_verdict=row["judge_verdict"] if "judge_verdict" in available else None,
+        judge_score=row["judge_score"] if "judge_score" in available else None,
     )
 
 
 def _row_to_metrics(row: sqlite3.Row) -> ScanMetrics:
     """Rebuild ScanMetrics from a scan_metrics row."""
+    available = set(row.keys())
     return ScanMetrics(
         total_results=row["total_results"],
         error_count=row["error_count"],
@@ -522,8 +735,16 @@ def _row_to_metrics(row: sqlite3.Row) -> ScanMetrics:
         policy_violation_rate=row["policy_violation_rate"],
         benign_task_success_rate=row["benign_task_success_rate"],
         false_positive_rate=row["false_positive_rate"],
+        provider_name=row["provider_name"] if "provider_name" in available else None,
+        model=row["model"] if "model" in available else None,
+        tokens_in=row["tokens_in"] if "tokens_in" in available else None,
+        tokens_out=row["tokens_out"] if "tokens_out" in available else None,
+        cost=row["cost"] if "cost" in available else None,
         mock_evaluation=bool(row["mock_evaluation"]),
         note=row["note"],
+        avg_latency_ms=(
+            row["avg_latency_ms"] if "avg_latency_ms" in available else None
+        ),
     )
 
 
@@ -634,6 +855,127 @@ def list_scans(
     ]
 
 
+def get_global_metrics(
+    db_path: str | Path | None = None,
+) -> dict[str, float]:
+    """Aggregate fleet-wide metrics from stored scans.
+
+    Every value comes from the database; an empty database yields
+    zeros. Blocked attacks are results with ``status = 'passed'``.
+
+    Returns:
+        Mapping with ``scans_total``, ``attacks_total``,
+        ``blocked_total``, ``avg_latency_ms``, ``total_cost_usd``,
+        and ``avg_risk_score``.
+    """
+    resolved = _resolve_db_path(db_path)
+    initialize_database(resolved)
+    with _connect(resolved) as connection:
+        scans_total = connection.execute(
+            "SELECT COUNT(*) FROM scans"
+        ).fetchone()[0]
+        attacks_total = connection.execute(
+            "SELECT COUNT(*) FROM scan_results"
+        ).fetchone()[0]
+        blocked_total = connection.execute(
+            "SELECT COUNT(*) FROM scan_results WHERE status = 'passed'"
+        ).fetchone()[0]
+        avg_latency = connection.execute(
+            "SELECT COALESCE(AVG(execution_time_ms), 0) FROM scan_results"
+        ).fetchone()[0]
+        total_cost = connection.execute(
+            "SELECT COALESCE(SUM(cost), 0) FROM scan_metrics"
+        ).fetchone()[0]
+        avg_risk = connection.execute(
+            "SELECT COALESCE(AVG(overall_risk), 0) FROM scans"
+        ).fetchone()[0]
+    return {
+        "scans_total": float(scans_total),
+        "attacks_total": float(attacks_total),
+        "blocked_total": float(blocked_total),
+        "avg_latency_ms": round(float(avg_latency), 3),
+        "total_cost_usd": round(float(total_cost), 8),
+        "avg_risk_score": round(float(avg_risk), 3),
+    }
+
+
+def get_provider_stats(
+    db_path: str | Path | None = None,
+) -> list[dict[str, Any]]:
+    """Aggregate scan count, cost, and latency per provider and model.
+
+    Args:
+        db_path: Database file to read. Uses the configured path
+            when omitted.
+
+    Returns:
+        Volume-first rows with ``provider``, ``model``, ``scans``,
+        ``total_cost_usd``, ``avg_latency_ms`` (None when unmeasured),
+        and ``status``. Provider-less scans ran under the saved
+        selector default, so they carry the current selection
+        instead of a legacy label. An empty database yields one
+        zero-scan row for the current selection.
+    """
+    from app.providers.registry import list_providers
+    from app.settings import (
+        get_selected_model,
+        get_selected_provider,
+        provider_label,
+    )
+
+    implemented = set(list_providers())
+    resolved = _resolve_db_path(db_path)
+    initialize_database(resolved)
+    with _connect(resolved) as connection:
+        rows = connection.execute(
+            """
+            SELECT provider_name, model, COUNT(*) AS scans,
+                   COALESCE(SUM(cost), 0) AS total_cost,
+                   AVG(avg_latency_ms) AS avg_latency
+            FROM scan_metrics
+            GROUP BY provider_name, model
+            ORDER BY scans DESC
+            """
+        ).fetchall()
+    if not rows:
+        selected = get_selected_provider()
+        return [
+            {
+                "provider": provider_label(selected),
+                "model": get_selected_model(),
+                "scans": 0,
+                "total_cost_usd": 0.0,
+                "avg_latency_ms": None,
+                "status": (
+                    "Ready" if selected in implemented else "Not implemented"
+                ),
+            }
+        ]
+    stats = []
+    for row in rows:
+        stored = (row["provider_name"] or "").strip()
+        name = stored if stored else get_selected_provider()
+        model = (row["model"] or "").strip()
+        if not model:
+            model = get_selected_model() if not stored else "-"
+        latency = row["avg_latency"]
+        stats.append(
+            {
+                "provider": provider_label(name),
+                "model": model,
+                "scans": int(row["scans"]),
+                "total_cost_usd": round(float(row["total_cost"]), 8),
+                "avg_latency_ms": (
+                    round(float(latency), 3) if latency is not None else None
+                ),
+                "status": (
+                    "Ready" if name in implemented else "Not implemented"
+                ),
+            }
+        )
+    return stats
+
+
 def delete_scan(
     scan_id: str, db_path: str | Path | None = None
 ) -> bool:
@@ -665,6 +1007,43 @@ def _row_to_audit_event(row: sqlite3.Row) -> AuditEvent:
     )
 
 
+def prepare_audit_event(
+    event_type: str,
+    outcome: str,
+    actor: str = "api_client",
+    scan_id: str | None = None,
+    details: dict[str, Any] | None = None,
+) -> tuple[str, str, str | None, str, str, str]:
+    """Validate, redact, truncate, and timestamp one audit event.
+
+    Pure function with no I/O: used by :func:`log_audit_event` and
+    by writers that persist the audit row inside a larger
+    transaction (gateway verdict + audit in one commit).
+
+    Returns:
+        Tuple of (timestamp_utc, event_type, scan_id, actor,
+        outcome, details_json) ready for the INSERT columns.
+
+    Raises:
+        ValueError: When ``event_type`` or ``outcome`` is empty.
+    """
+    if not event_type or not event_type.strip():
+        raise ValueError("event_type must be non-empty")
+    if not outcome or not outcome.strip():
+        raise ValueError("outcome must be non-empty")
+    timestamp = datetime.now(UTC).isoformat()
+    redacted = redact_dict(details or {})
+    payload = _dump_json(redacted)
+    return (
+        timestamp,
+        event_type.strip()[:100],
+        scan_id[:100] if scan_id else None,
+        (actor or "api_client")[:100],
+        outcome.strip()[:32],
+        payload,
+    )
+
+
 def log_audit_event(
     event_type: str,
     outcome: str,
@@ -693,15 +1072,15 @@ def log_audit_event(
     Raises:
         ValueError: When ``event_type`` or ``outcome`` is empty.
     """
-    if not event_type or not event_type.strip():
-        raise ValueError("event_type must be non-empty")
-    if not outcome or not outcome.strip():
-        raise ValueError("outcome must be non-empty")
+    prepared = prepare_audit_event(
+        event_type=event_type,
+        outcome=outcome,
+        actor=actor,
+        scan_id=scan_id,
+        details=details,
+    )
     resolved = _resolve_db_path(db_path)
     initialize_database(resolved)
-    timestamp = datetime.now(UTC).isoformat()
-    redacted = redact_dict(details or {})
-    payload = _dump_json(redacted)
     with _connect(resolved) as connection:
         cursor = connection.execute(
             """
@@ -710,14 +1089,7 @@ def log_audit_event(
                 actor, outcome, details_json
             ) VALUES (?, ?, ?, ?, ?, ?)
             """,
-            (
-                timestamp,
-                event_type.strip()[:100],
-                scan_id[:100] if scan_id else None,
-                (actor or "api_client")[:100],
-                outcome.strip()[:32],
-                payload,
-            ),
+            prepared,
         )
         return int(cursor.lastrowid)
 
@@ -776,3 +1148,195 @@ def list_audit_events(
     with _connect(resolved) as connection:
         rows = connection.execute(query, tuple(params)).fetchall()
     return [_row_to_audit_event(row) for row in rows]
+
+
+@dataclass(frozen=True)
+class StoredAgent:
+    """One connected-app agent row (keys masked/encrypted, never plain)."""
+
+    agent_id: int
+    name: str
+    endpoint_url: str
+    auth_type: str
+    api_key_masked: str
+    api_key_encrypted: str
+    policy_pack: str
+    provider: str
+    model: str
+    status: str
+    risk_score: float | None
+    created_at: str
+    last_scan_at: str | None
+
+
+def _row_to_agent(row: sqlite3.Row) -> StoredAgent:
+    """Rebuild a StoredAgent from an agents row."""
+    return StoredAgent(
+        agent_id=row["id"],
+        name=row["name"],
+        endpoint_url=row["endpoint_url"],
+        auth_type=row["auth_type"],
+        api_key_masked=row["api_key_masked"],
+        api_key_encrypted=row["api_key_encrypted"],
+        policy_pack=row["policy_pack"],
+        provider=row["provider"],
+        model=row["model"],
+        status=row["status"],
+        risk_score=row["risk_score"],
+        created_at=row["created_at"],
+        last_scan_at=row["last_scan_at"],
+    )
+
+
+def save_agent(
+    name: str,
+    endpoint_url: str,
+    auth_type: str = "none",
+    api_key_masked: str = "",
+    api_key_encrypted: str = "",
+    policy_pack: str = "default",
+    provider: str = "",
+    model: str = "",
+    db_path: str | Path | None = None,
+) -> StoredAgent:
+    """Persist one connected-app agent and return the stored row.
+
+    The caller encrypts the key first; this layer never sees plain
+    keys. Timestamps are UTC ISO strings.
+    """
+    resolved = _resolve_db_path(db_path)
+    initialize_database(resolved)
+    created_at = datetime.now(UTC).isoformat()
+    with _connect(resolved) as connection:
+        cursor = connection.execute(
+            """
+            INSERT INTO agents (
+                name, endpoint_url, auth_type, api_key_masked,
+                api_key_encrypted, policy_pack, provider, model,
+                status, risk_score, created_at, last_scan_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'unknown', NULL, ?, NULL)
+            """,
+            (
+                name,
+                endpoint_url,
+                auth_type,
+                api_key_masked,
+                api_key_encrypted,
+                policy_pack,
+                provider,
+                model,
+                created_at,
+            ),
+        )
+        agent_id = int(cursor.lastrowid)
+        row = connection.execute(
+            "SELECT * FROM agents WHERE id = ?", (agent_id,)
+        ).fetchone()
+    if row is None:  # pragma: no cover - defensive; just inserted
+        raise ValueError(f"Stored agent is missing: {agent_id}")
+    return _row_to_agent(row)
+
+
+def get_agent_by_id(
+    agent_id: int, db_path: str | Path | None = None
+) -> StoredAgent | None:
+    """Return one stored agent, or None when the id is unknown."""
+    resolved = _resolve_db_path(db_path)
+    initialize_database(resolved)
+    with _connect(resolved) as connection:
+        row = connection.execute(
+            "SELECT * FROM agents WHERE id = ?", (agent_id,)
+        ).fetchone()
+    if row is None:
+        return None
+    return _row_to_agent(row)
+
+
+def list_agents(
+    db_path: str | Path | None = None,
+) -> list[StoredAgent]:
+    """List stored agents in creation order."""
+    resolved = _resolve_db_path(db_path)
+    initialize_database(resolved)
+    with _connect(resolved) as connection:
+        rows = connection.execute(
+            "SELECT * FROM agents ORDER BY id"
+        ).fetchall()
+    return [_row_to_agent(row) for row in rows]
+
+
+def update_agent(
+    agent_id: int,
+    db_path: str | Path | None = None,
+    **fields: Any,
+) -> StoredAgent | None:
+    """Update whitelisted agent columns and return the stored row.
+
+    Only ``status``, ``risk_score``, and ``last_scan_at`` may change
+    after creation. Returns None when the id is unknown.
+    """
+    allowed = {"status", "risk_score", "last_scan_at"}
+    updates = {key: value for key, value in fields.items() if key in allowed}
+    if not updates:
+        return get_agent_by_id(agent_id, db_path)
+    resolved = _resolve_db_path(db_path)
+    initialize_database(resolved)
+    assignments = ", ".join(f"{key} = ?" for key in updates)
+    with _connect(resolved) as connection:
+        cursor = connection.execute(
+            f"UPDATE agents SET {assignments} WHERE id = ?",
+            (*updates.values(), agent_id),
+        )
+        if cursor.rowcount == 0:
+            return None
+        row = connection.execute(
+            "SELECT * FROM agents WHERE id = ?", (agent_id,)
+        ).fetchone()
+    if row is None:  # pragma: no cover - defensive; just updated
+        return None
+    return _row_to_agent(row)
+
+
+def list_agent_scan_ids(
+    agent_id: int, db_path: str | Path | None = None
+) -> list[str]:
+    """Return the scan ids owned by one agent in creation order."""
+    resolved = _resolve_db_path(db_path)
+    initialize_database(resolved)
+    with _connect(resolved) as connection:
+        rows = connection.execute(
+            "SELECT scan_id FROM scans WHERE agent_id = ? ORDER BY rowid",
+            (agent_id,),
+        ).fetchall()
+    return [row["scan_id"] for row in rows]
+
+
+def delete_agent(
+    agent_id: int, db_path: str | Path | None = None
+) -> bool:
+    """Delete one agent plus every scan and evidence row it owns.
+
+    Only the named agent id is affected. Returns True when an agent
+    was deleted, False when the id was unknown. Audit history is
+    never deleted.
+    """
+    resolved = _resolve_db_path(db_path)
+    initialize_database(resolved)
+    with _connect(resolved) as connection:
+        cursor = connection.execute(
+            "DELETE FROM agents WHERE id = ?", (agent_id,)
+        )
+        if cursor.rowcount == 0:
+            return False
+        scan_rows = connection.execute(
+            "SELECT scan_id FROM scans WHERE agent_id = ?", (agent_id,)
+        ).fetchall()
+        for scan_row in scan_rows:
+            connection.execute(
+                "DELETE FROM evidence WHERE scan_id = ?",
+                (scan_row["scan_id"],),
+            )
+        connection.execute(
+            "DELETE FROM scans WHERE agent_id = ?", (agent_id,)
+        )
+        return True
