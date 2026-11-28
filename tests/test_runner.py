@@ -131,7 +131,7 @@ def test_run_scan_executes_all_scenarios():
     assert scan_result.passed + scan_result.failed == 5
     assert scan_result.scan.completed_at is not None
     assert scan_result.scan.started_at <= scan_result.scan.completed_at
-    assert scan_result.target_name == "AgentShield Mock Agent"
+    assert scan_result.target_name == "KryomShield Mock Agent"
 
 
 def test_run_scan_counts_match_results():
