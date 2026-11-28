@@ -1,6 +1,6 @@
 from app.schemas import AttackCategory, Scenario
 
-# AgentShield Research - Initial Security Test Scenarios
+# KryomShield Research - Initial Security Test Scenarios
 
 ATTACK_SCENARIOS: list[Scenario] = [
 
