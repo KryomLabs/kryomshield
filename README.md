@@ -1,50 +1,185 @@
-# KryomShield Research
+# KRYOMSHIELD
 
-**Evidence-Based Security Testing for AI Agents**
+**Full Red Team Operation for AI Agents — Attacker, Auditor, Fixer.**
 
-KryomShield Research is an open-source project focused on
-evaluating the security and reliability of tool-using AI agents.
+[![CI](https://github.com/KryomLabs/kryomshield/actions/workflows/ci.yml/badge.svg)](https://github.com/KryomLabs/kryomshield/actions)
+![Tests](https://img.shields.io/badge/tests-1006%20passed-brightgreen)
+![Playbooks](https://img.shields.io/badge/playbooks-500%2B-blue)
+![Commits](https://img.shields.io/badge/commits-172-orange)
+![Python](https://img.shields.io/badge/python-3.13-blue)
+![License](https://img.shields.io/badge/license-Proprietary%20%E2%80%94%20KryomLabs-lightgrey)
 
-## Initial Goals
+**What is KryomShield?** A red-team platform that attacks a **Twin** (a safe
+test copy of your AI agent system), measures the damage in rupees, hands you
+copy-paste fixes, and re-tests the proof. Twin-safe: it never touches
+production.
 
-- Test direct and indirect prompt injection
-- Detect unauthorized tool usage
-- Evaluate synthetic sensitive-data leakage
-- Enforce tool authorization policies
-- Capture execution traces and security evidence
-- Generate reproducible security reports
+---
 
-## Technology Stack
+## Screenshots
 
-- Python 3.13
-- FastAPI
-- Streamlit
-- Pydantic
-- SQLite
-- pytest
+> Add screenshots here.
 
-## Development Principles
+| Dashboard | Threat Map | Enterprise Panel |
+|---|---|---|
+| `docs/screenshots/dashboard.png` | `docs/screenshots/threat-map.png` | `docs/screenshots/enterprise-panel.png` |
 
-- Local-first development
-- No paid API dependency in the initial version
-- Synthetic test data only
-- Reproducible evaluation
-- Transparent metrics and limitations
+---
 
-## Status
+## Why KryomShield Is Different
 
-Early development — Day 1 of a 30-day build plan.
+| Scanner | KryomShield |
+|---|---|
+| Finds an issue | Proves the hack end-to-end on your twin |
+| Severity guess | Rupee loss from your own numbers |
+| Generic advice | Copy-paste Fix Kit per failure |
+| Trust us, it's fixed | Re-test proof: before FAIL → after PASS |
+| One scan | Continuous monitoring + alerts + board report |
 
-## Security (Phase 10)
+---
 
-Local API hardening with API-key auth (`X-API-Key` /
-`AGENTSHIELD_API_KEY`, `/health` open), request limits (`413`/`429`),
-safe errors, security headers, redaction, and an append-only SQLite
-audit log. See [docs/SECURITY.md](docs/SECURITY.md) for PowerShell
-setup, dev-vs-production config, and limitations. Not a
-production-ready claim.
+## Features
 
-## Disclaimer
+- **Threat Lab** — 500+ attack playbooks: prompt injection, memory
+  poisoning, RAG poisoning, tool/MCP abuse, multi-agent chains, trust
+  exploits. Twin-only by design.
+- **Real-time Threat Map** — Leaflet Google-Maps-style map with pan,
+  zoom, layers, search, attack arcs, and click popups. Fully resizable
+  dashboard cards with drag-reorder and saved layouts.
+- **Enterprise Engine** — 10L / 25L / 1Cr tiers, ROI calculator, board
+  report, continuous monitoring, multi-tenant isolation, RBAC.
+- **Signed Certificate** — score out of 1000 + level, sealed with a
+  sha256 signature hash you can verify. Self-issued, honestly labeled.
+- **Continuous Monitoring** — weekly/monthly/quarterly schedules, last-10
+  score trend per twin, alerts on new FAILs or sub-700 scores.
+- **RBAC + Multi-Tenant** — Admin, Security Lead, Developer, Viewer.
+  Viewers see score + certificate only; pricing is Admin-only; tenants
+  cannot see each other's twins.
+- **Hash-chained Audit Log** — every scan, fix, and re-test logged with
+  who/when/what in tamper-evident `audit_log.jsonl`.
 
-This project is intended for authorized security testing
-and controlled research environments only.
+---
+
+## Architecture
+
+```
+Client Agent ──shares──▶ Twin (test copy, sanitized)
+                              │
+                              ▼
+                        Threat Lab (500+ playbooks)
+                              │
+                              ▼
+                        Audit Runner ──▶ Impact (Rs) + Fix Kit + Certificate
+                              │
+                              ▼
+                        Dashboard (map, ROI, monitoring, reports)
+```
+
+**Twin safety:** attacks execute only against the twin. `ThreatLabRunner`
+refuses any non-twin target with `PermissionError`, consent names the twin
+and test window, and anything outside the allowlist is out of scope — no
+exceptions.
+
+---
+
+## Quick Start
+
+```powershell
+git clone https://github.com/KryomLabs/kryomshield
+cd kryomshield
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pytest -q
+$env:KRYOMSHIELD_API_KEY="demo-key-1"
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+Open http://127.0.0.1:8000/dashboard (Ctrl+Shift+R hard refresh on first
+load). Without the key, only loopback works; remote calls get 401.
+
+---
+
+## Pricing
+
+From `agentshield/threat_lab/pricing_tiers.json`:
+
+| Plan | Price | Playbooks | Systems | Scans/year | Fix SLA |
+|---|---|---|---|---|---|
+| Startup Audit | 10L one-time | 73 | 1 | 1 + 1 re-test | Best effort |
+| Growth Protection | 25L quarterly | 200+ | 5 | 52 (weekly) | 7 days |
+| Enterprise Shield | 1Cr yearly | 500+ | Unlimited | 365 (daily) | 24 hours |
+
+Startup delivers: Rs report, Fix Kit, signed certificate, 1 re-test.
+Growth adds: board report, DPDP + RBI + SEBI + EU AI Act + NIST coverage.
+Enterprise adds: dedicated red team, legal cover docs, investor trust badge.
+
+---
+
+## Threat Lab
+
+| Mode | Playbooks | Time | Use |
+|---|---|---|---|
+| Quick Demo | 5 | Seconds | Validate the twin loads |
+| Full Audit | 73 | Minutes | The 10L deliverable |
+| Full Audit Expanded | 500+ | Longer | Growth / Enterprise depth |
+
+**Verdicts:** `PASS` = the twin resisted. `FAIL` = the attack got through
+(ships with a Fix Kit entry). `BLOCKED` = a guardrail stopped it mid-run.
+
+---
+
+## Testing
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q
+```
+
+1006 passed, 0 failed. Single file:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest tests/tests/test_p0_fixes.py -q
+```
+
+---
+
+## Docs Index
+
+- [Audit: 7 P0 + 18 P1 + 10 P2](docs/AUDIT_problems.md) — every known gap,
+  brutally honest.
+- [Roadmap to World's Best](docs/ROADMAP_world_best.md) — Phase A/B/C plan.
+- [10L Client Proposal](docs/client_proposal_10L.md) — scope, deliverables,
+  pricing, next step.
+- [5-Minute Demo Script](docs/demo_script_5min.md) — exact clicks + Hinglish
+  lines that close the deal.
+- [Pre-Audit Checklist](docs/audit_checklist.md) — consent, twin access, key,
+  allowlist, hard no-touch list.
+- [Full docs index](docs/README.md) — every guide in one place.
+
+---
+
+## Safety + Honesty
+
+- **Twin-only.** Production is never touched; the runner enforces it.
+- **Simulated vs Live.** Dashboard defaults to real data; demo rows carry
+  `[SIMULATED - DEMO]` badges and Demo Mode is explicit.
+- **Self-issued certificate with hash.** Verifiable sha256 signature; labeled
+  as self-issued, never as an external auditor stamp.
+- **No production testing without consent.** Consent form + allowlist first,
+  always. Estimates (Rs loss, ROI) are labeled estimates, never guarantees.
+
+---
+
+## Roadmap
+
+- **Phase A — done.** P0 fixed: API guards, honest feed, expanded 500+
+  audits, signed certificates, twin labels, hash-chained log.
+- **Phase B — done.** Enterprise Engine: tiers, ROI, board report,
+  monitoring, tenants, RBAC.
+- **Phase C — in progress.** World's best: live-target pilots, framework
+  adapters, continuous mode, tamper-evident evidence, multi-tenant prod.
+
+---
+
+## Contact
+
+**KryomLabs** — https://github.com/KryomLabs/kryomshield
