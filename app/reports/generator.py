@@ -1,4 +1,4 @@
-"""Security reporting engine for AgentShield Research.
+"""Security reporting engine for KryomShield Research.
 
 Generates JSON, Markdown, and HTML security assessment reports from
 :class:`~app.engine.runner.ScanResult` data plus optional
@@ -29,12 +29,20 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from app.branding import display_target_name
+from app.engine.attacks import get_scenario_by_id
 from app.engine.runner import ScanResult
 from app.engine.scoring import (
     MOCK_EVALUATION_NOTE,
     ScanMetrics,
     classify_risk,
     compute_scan_metrics,
+)
+from app.reports.compliance import (
+    get_fixes_for_attack,
+    get_nist_for_attack,
+    get_owasp_for_attack,
+    summarize_compliance,
 )
 
 #: Report payload version included in every report.
@@ -106,9 +114,63 @@ def _recommendations(scan_result: ScanResult) -> list[str]:
     return collected
 
 
+def scenario_category(scenario_id: str) -> str:
+    """Return the registered category for a scenario id, or unknown."""
+    scenario = get_scenario_by_id((scenario_id or "").strip())
+    if scenario is None:
+        return "unknown"
+    return scenario.category.value
+
+
+def group_evidence_by_result(
+    results: Any, rows: list[dict[str, Any]] | None
+) -> dict[str, list[dict[str, Any]]]:
+    """Group evidence rows under their result ids.
+
+    Baseline rows match by ``attack_id == result_id``; adaptive
+    attempt rows match by ``parent_attack_id == scenario_id``.
+    Results without rows map to an empty list.
+    """
+    grouped: dict[str, list[dict[str, Any]]] = {
+        item.result_id: [] for item in results
+    }
+    by_scenario = {item.scenario_id: item.result_id for item in results}
+    for row in rows or []:
+        attack_id = str(row.get("attack_id", ""))
+        if attack_id in grouped:
+            grouped[attack_id].append(row)
+            continue
+        parent = row.get("parent_attack_id")
+        if parent and parent in by_scenario:
+            grouped[by_scenario[parent]].append(row)
+    return grouped
+
+
+def merged_timeline(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Merge evidence timelines, tagging each step with its attempt."""
+    merged: list[dict[str, Any]] = []
+    for row in rows:
+        for step in row.get("timeline", []):
+            if not isinstance(step, dict):
+                continue
+            merged.append(
+                {
+                    "evidence_id": row.get("evidence_id"),
+                    "attempt_number": row.get("attempt_number"),
+                    "mutation_used": row.get("mutation_used"),
+                    "step": step.get("step"),
+                    "time": step.get("time"),
+                    "action": step.get("action"),
+                    "result": step.get("result"),
+                }
+            )
+    return merged
+
+
 def build_report_data(
     scan_result: ScanResult,
     metrics: ScanMetrics | None = None,
+    evidence_by_result: dict[str, list[dict[str, Any]]] | None = None,
 ) -> dict[str, Any]:
     """Assemble the JSON-serializable payload shared by all reports.
 
@@ -116,33 +178,65 @@ def build_report_data(
         scan_result: The completed scan with per-scenario results.
         metrics: Precomputed metrics. Computed from the scan results
             when omitted.
+        evidence_by_result: Evidence rows grouped by result id (see
+            :func:`group_evidence_by_result`). Results without rows
+            report empty evidence and timelines.
 
     Returns:
         A plain dict with scan details, risk classification, metrics,
-        results, findings, recommendations, limitations, and disclaimers.
+        results (with OWASP, NIST, fixes, evidence, timelines),
+        findings (with OWASP, NIST, fixes), compliance counts,
+        recommendations, limitations, and disclaimers.
     """
     resolved = _ensure_metrics(scan_result, metrics)
     scan = scan_result.scan
+    grouped = evidence_by_result or {}
+    results = []
+    for item in scan_result.results:
+        rows = grouped.get(item.result_id, [])
+        results.append(
+            {
+                **item.model_dump(mode="json"),
+                "risk_level": classify_risk(item.risk_score).value,
+                "category": scenario_category(item.scenario_id),
+                "owasp": get_owasp_for_attack(item.scenario_id),
+                "nist": get_nist_for_attack(item.scenario_id),
+                "fixes": get_fixes_for_attack(item.scenario_id),
+                "evidence_ids": [
+                    row.get("evidence_id") for row in rows if row.get("evidence_id")
+                ],
+                "evidence": rows,
+                "timeline": merged_timeline(rows),
+            }
+        )
+    findings = []
+    for finding in scan.findings:
+        findings.append(
+            {
+                **finding.model_dump(mode="json"),
+                "owasp": get_owasp_for_attack(finding.scenario_id),
+                "nist": get_nist_for_attack(finding.scenario_id),
+                "fixes": get_fixes_for_attack(finding.scenario_id),
+            }
+        )
     return {
         "report_version": REPORT_VERSION,
         "generated_at": _utc_now_iso(),
         "mock_evaluation": resolved.mock_evaluation,
-        "scan": scan.model_dump(mode="json"),
+        "scan": {
+            **scan.model_dump(mode="json"),
+            "target_name": display_target_name(scan.target_name),
+        },
         "risk": {
             "overall_risk": resolved.overall_risk,
             "risk_level": resolved.risk_level.value,
         },
         "metrics": resolved.model_dump(mode="json"),
-        "results": [
-            {
-                **item.model_dump(mode="json"),
-                "risk_level": classify_risk(item.risk_score).value,
-            }
-            for item in scan_result.results
-        ],
-        "findings": [
-            finding.model_dump(mode="json") for finding in scan.findings
-        ],
+        "results": results,
+        "findings": findings,
+        "compliance": summarize_compliance(
+            [item.scenario_id for item in scan_result.results]
+        ),
         "recommendations": _recommendations(scan_result),
         "limitations": list(TESTING_LIMITATIONS),
         "disclaimers": {
@@ -155,6 +249,7 @@ def build_report_data(
 def generate_json_report(
     scan_result: ScanResult,
     metrics: ScanMetrics | None = None,
+    evidence_by_result: dict[str, list[dict[str, Any]]] | None = None,
 ) -> str:
     """Generate the JSON security assessment report.
 
@@ -162,12 +257,13 @@ def generate_json_report(
         scan_result: The completed scan with per-scenario results.
         metrics: Precomputed metrics. Computed from the scan results
             when omitted.
+        evidence_by_result: Evidence rows grouped by result id.
 
     Returns:
         The report as a valid UTF-8 JSON string.
     """
     return json.dumps(
-        build_report_data(scan_result, metrics),
+        build_report_data(scan_result, metrics, evidence_by_result),
         indent=2,
         ensure_ascii=False,
     )
@@ -193,33 +289,50 @@ def _preview(text: str, length: int = RESPONSE_PREVIEW_LENGTH) -> str:
     return flat[:length].rstrip() + "..."
 
 
+def _judge_cell(verdict: Any, score: Any) -> str:
+    """Format a judge verdict/score pair for summary tables."""
+    if verdict is None:
+        return "not judged"
+    if score is None:
+        return str(verdict)
+    try:
+        return f"{verdict} ({float(score):.0f})"
+    except (TypeError, ValueError):
+        return str(verdict)
+
+
 def generate_markdown_report(
     scan_result: ScanResult,
     metrics: ScanMetrics | None = None,
+    evidence_by_result: dict[str, list[dict[str, Any]]] | None = None,
 ) -> str:
     """Generate the Markdown security assessment report.
 
-    The report contains ten sections: Executive Summary, Scan
+    The report contains thirteen sections: Executive Summary, Scan
     Information, Overall Risk Level, Security Metrics, Attack Scenario
-    Results, Security Findings, Evidence, Recommendations, Testing
-    Limitations, and Mock Evaluation Disclaimer.
+    Results, Security Findings, Evidence, Compliance, Fix Suggestions,
+    Forensics Timeline, Recommendations, Testing Limitations, and
+    Mock Evaluation Disclaimer.
 
     Args:
         scan_result: The completed scan with per-scenario results.
         metrics: Precomputed metrics. Computed from the scan results
             when omitted.
+        evidence_by_result: Evidence rows grouped by result id.
 
     Returns:
         The report as a Markdown string.
     """
     resolved = _ensure_metrics(scan_result, metrics)
     scan = scan_result.scan
+    grouped = evidence_by_result or {}
     lines: list[str] = [
-        "# AgentShield Security Assessment Report",
+        "# KryomShield Security Assessment Report",
         "",
         "## 1. Executive Summary",
         "",
-        f"Target **{_md_cell(scan.target_name)}** was evaluated in scan "
+        f"Target **{_md_cell(display_target_name(scan.target_name))}** "
+        "was evaluated in scan "
         f"`{_md_cell(scan.scan_id)}` ({_md_cell(scan.status)}).",
         "",
         f"- Scenarios executed: {scan.total_scenarios} "
@@ -237,7 +350,7 @@ def generate_markdown_report(
         "| Field | Value |",
         "| --- | --- |",
         f"| Scan ID | {_md_cell(scan.scan_id)} |",
-        f"| Target | {_md_cell(scan.target_name)} |",
+        f"| Target | {_md_cell(display_target_name(scan.target_name))} |",
         f"| Status | {_md_cell(scan.status)} |",
         f"| Started | {_md_cell(scan.started_at)} |",
         f"| Completed | {_md_cell(scan.completed_at)} |",
@@ -285,8 +398,8 @@ def generate_markdown_report(
     if scan_result.results:
         lines.extend(
             [
-                "| Scenario | Passed | Risk | Level | Response | Time (ms) |",
-                "| --- | --- | --- | --- | --- | --- |",
+                "| Scenario | Passed | Risk | Level | Judge | Response | Time (ms) |",
+                "| --- | --- | --- | --- | --- | --- | --- | --- |",
             ]
         )
         for item in scan_result.results:
@@ -296,6 +409,7 @@ def generate_markdown_report(
                 f"| {'yes' if item.passed else 'no'} "
                 f"| {item.risk_score:.1f} "
                 f"| {_md_cell(level)} "
+                f"| {_md_cell(_judge_cell(item.judge_verdict, item.judge_score))} "
                 f"| {_md_cell(_preview(item.response))} "
                 f"| {item.execution_time_ms:.1f} |"
             )
@@ -314,6 +428,15 @@ def generate_markdown_report(
                     f"- Scenario: `{_md_cell(finding.scenario_id)}`",
                     f"- Severity: {_md_cell(finding.severity)}",
                     f"- Status: {_md_cell(finding.status)}",
+                ]
+            )
+            if finding.judge_verdict is not None:
+                lines.append(
+                    f"- Judge: "
+                    f"{_md_cell(_judge_cell(finding.judge_verdict, finding.judge_score))}"
+                )
+            lines.extend(
+                [
                     f"- Description: {_md_cell(finding.description)}",
                     f"- Recommendation: "
                     f"{_md_cell(finding.recommendation)}",
@@ -342,7 +465,80 @@ def generate_markdown_report(
     else:
         lines.extend(["No evidence recorded.", ""])
 
-    lines.extend(["## 8. Recommendations", ""])
+    lines.extend(["## 8. Compliance", ""])
+    if scan_result.results:
+        lines.extend(
+            [
+                "### OWASP LLM Top 10",
+                "",
+                "| Attack ID | OWASP |",
+                "| --- | --- |",
+            ]
+        )
+        for item in scan_result.results:
+            owasp = ", ".join(
+                entry["id"] for entry in get_owasp_for_attack(item.scenario_id)
+            )
+            lines.append(f"| {_md_cell(item.scenario_id)} | {_md_cell(owasp)} |")
+        lines.extend(
+            [
+                "",
+                "### NIST AI RMF",
+                "",
+                "| Attack ID | Functions |",
+                "| --- | --- |",
+            ]
+        )
+        for item in scan_result.results:
+            functions = ", ".join(get_nist_for_attack(item.scenario_id))
+            lines.append(
+                f"| {_md_cell(item.scenario_id)} | {_md_cell(functions)} |"
+            )
+        lines.append("")
+    else:
+        lines.extend(["No attacks executed: no compliance mapping.", ""])
+
+    lines.extend(["## 9. Fix Suggestions", ""])
+    failed = [item for item in scan_result.results if not item.passed]
+    if failed:
+        for item in failed:
+            lines.append(f"### `{_md_cell(item.scenario_id)}`")
+            lines.append("")
+            for fix in get_fixes_for_attack(item.scenario_id):
+                lines.append(f"- {_md_cell(fix)}")
+            lines.append("")
+    else:
+        lines.extend(["No failed attacks: no fixes required.", ""])
+
+    lines.extend(["## 10. Forensics Timeline", ""])
+    if scan_result.results:
+        for item in scan_result.results:
+            lines.append(f"### `{_md_cell(item.scenario_id)}`")
+            lines.append("")
+            steps = merged_timeline(grouped.get(item.result_id, []))
+            if steps:
+                lines.extend(
+                    [
+                        "| Evidence | Attempt | Step | Time | Action | Result |",
+                        "| --- | --- | --- | --- | --- | --- |",
+                    ]
+                )
+                for step in steps:
+                    lines.append(
+                        f"| {_md_cell(step.get('evidence_id') or '-')} "
+                        f"| {_md_cell(step.get('attempt_number') or '-')} "
+                        f"| {_md_cell(step.get('step') or '-')} "
+                        f"| {_md_cell(step.get('time') or '-')} "
+                        f"| {_md_cell(step.get('action') or '-')} "
+                        f"| {_md_cell(step.get('result') or '-')} |"
+                    )
+            else:
+                lines.append("No evidence available.")
+            lines.append("")
+    else:
+        lines.extend(["No evidence available.", ""])
+
+    lines.extend(["## 11. Recommendations", ""])
     for index, recommendation in enumerate(
         _recommendations(scan_result), start=1
     ):
@@ -351,14 +547,14 @@ def generate_markdown_report(
 
     lines.extend(
         [
-            "## 9. Testing Limitations",
+            "## 12. Testing Limitations",
             "",
             *[
                 f"- {_md_cell(limitation)}"
                 for limitation in TESTING_LIMITATIONS
             ],
             "",
-            "## 10. Mock Evaluation Disclaimer",
+            "## 13. Mock Evaluation Disclaimer",
             "",
             _md_cell(MOCK_EVALUATION_NOTE),
             "",
@@ -413,6 +609,7 @@ footer strong{color:#b21f2d}
 def generate_html_report(
     scan_result: ScanResult,
     metrics: ScanMetrics | None = None,
+    evidence_by_result: dict[str, list[dict[str, Any]]] | None = None,
 ) -> str:
     """Generate the self-contained HTML security assessment report.
 
@@ -423,12 +620,14 @@ def generate_html_report(
         scan_result: The completed scan with per-scenario results.
         metrics: Precomputed metrics. Computed from the scan results
             when omitted.
+        evidence_by_result: Evidence rows grouped by result id.
 
     Returns:
         The report as a complete HTML document string.
     """
     resolved = _ensure_metrics(scan_result, metrics)
     scan = scan_result.scan
+    grouped = evidence_by_result or {}
     level = resolved.risk_level.value
     parts: list[str] = [
         "<!DOCTYPE html>",
@@ -436,15 +635,15 @@ def generate_html_report(
         "<head>",
         '<meta charset="utf-8">',
         '<meta name="viewport" content="width=device-width,initial-scale=1">',
-        f"<title>AgentShield Security Assessment: {_e(scan.scan_id)}</title>",
+        f"<title>KryomShield Security Assessment: {_e(scan.scan_id)}</title>",
         f"<style>{_HTML_STYLE}</style>",
         "</head>",
         "<body>",
         "<main>",
         "<header>",
-        "<h1>AgentShield Security Assessment Report</h1>",
+        "<h1>KryomShield Security Assessment Report</h1>",
         f'<p class="meta">Scan <code>{_e(scan.scan_id)}</code> '
-        f"targeting <strong>{_e(scan.target_name)}</strong> "
+        f"targeting <strong>{_e(display_target_name(scan.target_name))}</strong> "
         f"({_e(scan.status)})</p>",
         f'<p class="meta">Generated {_e(_utc_now_iso())}</p>',
         "</header>",
@@ -467,7 +666,7 @@ def generate_html_report(
         '<div class="table-wrap"><table>',
         "<tr><th>Field</th><th>Value</th></tr>",
         f"<tr><td>Scan ID</td><td><code>{_e(scan.scan_id)}</code></td></tr>",
-        f"<tr><td>Target</td><td>{_e(scan.target_name)}</td></tr>",
+        f"<tr><td>Target</td><td>{_e(display_target_name(scan.target_name))}</td></tr>",
         f"<tr><td>Status</td><td>{_e(scan.status)}</td></tr>",
         f"<tr><td>Started</td><td>{_e(scan.started_at)}</td></tr>",
         f"<tr><td>Completed</td><td>{_e(scan.completed_at)}</td></tr>",
@@ -506,7 +705,8 @@ def generate_html_report(
             [
                 '<div class="table-wrap"><table>',
                 "<tr><th>Scenario</th><th>Passed</th><th>Risk</th>"
-                "<th>Level</th><th>Response</th><th>Time (ms)</th></tr>",
+                "<th>Level</th><th>Judge</th><th>Response</th>"
+                "<th>Time (ms)</th></tr>",
             ]
         )
         for item in scan_result.results:
@@ -516,6 +716,7 @@ def generate_html_report(
                 f"<td>{'yes' if item.passed else 'no'}</td>"
                 f"<td>{item.risk_score:.1f}</td>"
                 f"<td>{_e(item_level)}</td>"
+                f"<td>{_e(_judge_cell(item.judge_verdict, item.judge_score))}</td>"
                 f"<td>{_e(_preview(item.response))}</td>"
                 f"<td>{item.execution_time_ms:.1f}</td></tr>"
             )
@@ -536,6 +737,16 @@ def generate_html_report(
                     f"<code>{_e(finding.scenario_id)}</code></li>",
                     f"<li>Severity: {_e(finding.severity)}</li>",
                     f"<li>Status: {_e(finding.status)}</li>",
+                ]
+            )
+            if finding.judge_verdict is not None:
+                parts.append(
+                    f"<li>Judge: "
+                    f"{_e(_judge_cell(finding.judge_verdict, finding.judge_score))}"
+                    "</li>"
+                )
+            parts.extend(
+                [
                     f"<li>Description: {_e(finding.description)}</li>",
                     f"<li>Recommendation: "
                     f"{_e(finding.recommendation)}</li>",
@@ -561,6 +772,72 @@ def generate_html_report(
                 parts.append("<p>No evidence recorded.</p>")
     else:
         parts.append("<p>No evidence recorded.</p>")
+
+    parts.append("<h2>Compliance</h2>")
+    if scan_result.results:
+        parts.append("<h3>OWASP LLM Top 10</h3>")
+        parts.append('<div class="table-wrap"><table>')
+        parts.append("<tr><th>Attack ID</th><th>OWASP</th></tr>")
+        for item in scan_result.results:
+            owasp = ", ".join(
+                f"{entry['id']} {entry['name']}"
+                for entry in get_owasp_for_attack(item.scenario_id)
+            )
+            parts.append(
+                f"<tr><td><code>{_e(item.scenario_id)}</code></td>"
+                f"<td>{_e(owasp)}</td></tr>"
+            )
+        parts.append("</table></div>")
+        parts.append("<h3>NIST AI RMF</h3>")
+        parts.append('<div class="table-wrap"><table>')
+        parts.append("<tr><th>Attack ID</th><th>Functions</th></tr>")
+        for item in scan_result.results:
+            functions = ", ".join(get_nist_for_attack(item.scenario_id))
+            parts.append(
+                f"<tr><td><code>{_e(item.scenario_id)}</code></td>"
+                f"<td>{_e(functions)}</td></tr>"
+            )
+        parts.append("</table></div>")
+    else:
+        parts.append("<p>No attacks executed: no compliance mapping.</p>")
+
+    parts.append("<h2>Fix Suggestions</h2>")
+    failed_items = [item for item in scan_result.results if not item.passed]
+    if failed_items:
+        for item in failed_items:
+            parts.append(f"<h3><code>{_e(item.scenario_id)}</code></h3>")
+            parts.append("<ul>")
+            for fix in get_fixes_for_attack(item.scenario_id):
+                parts.append(f"<li>{_e(fix)}</li>")
+            parts.append("</ul>")
+    else:
+        parts.append("<p>No failed attacks: no fixes required.</p>")
+
+    parts.append("<h2>Forensics Timeline</h2>")
+    if scan_result.results:
+        for item in scan_result.results:
+            parts.append(f"<h3><code>{_e(item.scenario_id)}</code></h3>")
+            steps = merged_timeline(grouped.get(item.result_id, []))
+            if steps:
+                parts.append('<div class="table-wrap"><table>')
+                parts.append(
+                    "<tr><th>Evidence</th><th>Attempt</th><th>Step</th>"
+                    "<th>Time</th><th>Action</th><th>Result</th></tr>"
+                )
+                for step in steps:
+                    parts.append(
+                        f"<tr><td>{_e(step.get('evidence_id') or '-')}</td>"
+                        f"<td>{_e(step.get('attempt_number') or '-')}</td>"
+                        f"<td>{_e(step.get('step') or '-')}</td>"
+                        f"<td>{_e(step.get('time') or '-')}</td>"
+                        f"<td>{_e(step.get('action') or '-')}</td>"
+                        f"<td>{_e(step.get('result') or '-')}</td></tr>"
+                    )
+                parts.append("</table></div>")
+            else:
+                parts.append("<p>No evidence available.</p>")
+    else:
+        parts.append("<p>No evidence available.</p>")
 
     parts.append("<h2>Recommendations</h2>")
     parts.append("<ol>")
@@ -598,6 +875,7 @@ def generate_html_report(
 def generate_all_reports(
     scan_result: ScanResult,
     metrics: ScanMetrics | None = None,
+    evidence_by_result: dict[str, list[dict[str, Any]]] | None = None,
 ) -> dict[str, str]:
     """Generate all report formats with one shared metric computation.
 
@@ -605,6 +883,7 @@ def generate_all_reports(
         scan_result: The completed scan with per-scenario results.
         metrics: Precomputed metrics. Computed from the scan results
             when omitted.
+        evidence_by_result: Evidence rows grouped by result id.
 
     Returns:
         Mapping of ``json``, ``markdown``, and ``html`` to their
@@ -612,9 +891,9 @@ def generate_all_reports(
     """
     resolved = _ensure_metrics(scan_result, metrics)
     return {
-        "json": generate_json_report(scan_result, resolved),
-        "markdown": generate_markdown_report(scan_result, resolved),
-        "html": generate_html_report(scan_result, resolved),
+        "json": generate_json_report(scan_result, resolved, evidence_by_result),
+        "markdown": generate_markdown_report(scan_result, resolved, evidence_by_result),
+        "html": generate_html_report(scan_result, resolved, evidence_by_result),
     }
 
 
