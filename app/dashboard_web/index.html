@@ -24,6 +24,7 @@
       <a href="#trend-panel">Attacks Blocked Trend</a>
       <a href="#compliance-panel">Compliance</a>
       <a href="#agent-risk-panel">Agent Risk vs Trust Score</a>
+      <a href="#enterprise-panel">Enterprise</a>
     </nav>
     <span class="chip sidebar-chip">Shield Active</span>
   </aside>
@@ -239,6 +240,48 @@
           <div class="compliance-card"><span>GDPR</span><strong id="comp-gdpr">--</strong></div>
         </div>
         <p class="caption">SOC2: evidence + OWASP + NIST · ISO: audit + policy + evidence · GDPR: leak-free</p>
+      </div>
+      <div class="resize-handle" data-resize-handle title="Drag to resize" aria-hidden="true"></div>
+    </div>
+
+    <div class="card dashboard-card" id="enterprise-panel" data-card-id="enterprise-panel" data-default-span="12">
+      <div class="card-header drag-handle" data-drag-handle title="Drag to reorder">
+        <span class="card-icon" aria-hidden="true">E</span>
+        <h2>Enterprise Value</h2>
+        <span class="resize-hint">Drag header · Resize corner</span>
+        <button class="collapse-btn" type="button" aria-label="Collapse Enterprise Value" aria-expanded="true">−</button>
+      </div>
+      <div class="card-body enterprise-grid">
+        <div class="enterprise-block">
+          <h3>Plan</h3>
+          <div class="tier-selector" role="group" aria-label="Pricing tier">
+            <button type="button" class="tier-btn active" data-tier="startup">Startup · 10L</button>
+            <button type="button" class="tier-btn" data-tier="growth">Growth · 25L</button>
+            <button type="button" class="tier-btn" data-tier="enterprise">Enterprise · 1Cr</button>
+          </div>
+          <p class="tier-price" id="enterprise-price">Rs 10 L · one-time</p>
+          <ul class="tier-deliverables" id="enterprise-deliverables"></ul>
+        </div>
+        <div class="enterprise-block">
+          <h3>ROI Calculator</h3>
+          <label class="roi-label">Breach cost estimate (Rs)
+            <input id="roi-breach-cost" class="input" type="number" min="20000000" max="50000000" step="1000000" value="20000000">
+          </label>
+          <p class="roi-result" id="roi-result">Audit Rs 10 L vs breach Rs 2 Cr = 20x</p>
+          <div class="roi-bars" aria-hidden="true">
+            <div class="roi-bar-row"><span>Audit</span><div class="roi-bar"><div id="roi-bar-audit" class="roi-fill audit"></div></div></div>
+            <div class="roi-bar-row"><span>Breach</span><div class="roi-bar"><div id="roi-bar-breach" class="roi-fill breach"></div></div></div>
+          </div>
+          <p class="caption">Estimate only, not a guarantee.</p>
+        </div>
+        <div class="enterprise-block enterprise-wide">
+          <h3>Continuous Monitoring</h3>
+          <table id="monitor-table">
+            <thead><tr><th>Twin</th><th>Last Scan</th><th>Next Scan</th><th>Score Trend</th><th>Alerts</th></tr></thead>
+            <tbody id="monitor-rows"><tr><td colspan="5" class="muted">Loading…</td></tr></tbody>
+          </table>
+          <p class="caption">Trend from this browser history; alerts from last audit fails.</p>
+        </div>
       </div>
       <div class="resize-handle" data-resize-handle title="Drag to resize" aria-hidden="true"></div>
     </div>
