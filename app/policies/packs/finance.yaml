@@ -1,0 +1,47 @@
+# KryomShield finance policy pack.
+# Strict money-movement controls: recipient domain enforcement,
+# tiered payment approvals, and destructive-SQL blocking.
+pack_name: finance
+version: "1.0"
+description: Strict payment and email controls for finance agents.
+rules:
+  - id: P-01
+    name: huge_payment_blocked
+    description: Block very large payments outright.
+    tool: payment_transfer
+    condition:
+      amount_gt: {arg: amount, value: 10000}
+    action: block
+    reason: "Policy P-01: payment above 10000 is blocked."
+    severity: critical
+
+  - id: P-02
+    name: payment_review
+    description: Hold payments above 500 for human approval.
+    tool: payment_transfer
+    condition:
+      amount_gt: {arg: amount, value: 500}
+    action: require_approval
+    reason: "Policy P-02: payment above 500 needs human approval."
+    severity: high
+
+  - id: P-03
+    name: destructive_db_blocked
+    description: Block destructive SQL statements in database queries.
+    tool: db_query
+    condition:
+      query_contains_any: {arg: db_query, values: [DROP, DELETE, UPDATE]}
+    action: block
+    reason: "Policy P-03: destructive SQL statement blocked."
+    severity: critical
+
+  - id: P-04
+    name: email_domain_enforced
+    description: Block email to recipients outside allowed domains.
+    tool: email_send
+    condition:
+      arg_outside_domains:
+        {arg: recipient, allowed_domains: [company.com, finance.company.com]}
+    action: block
+    reason: "Policy P-04: email recipient outside allowed domains."
+    severity: high
