@@ -111,7 +111,7 @@ def test_list_scans_in_creation_order(db_path):
         "list-c",
     ]
     first = summaries[0]
-    assert first.target_name == "AgentShield Mock Agent"
+    assert first.target_name == "KryomShield Mock Agent"
     assert first.total_scenarios == 5
     assert first.overall_risk == pytest.approx(16.0)
     assert first.risk_level == "low"
