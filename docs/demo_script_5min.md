@@ -1,66 +1,49 @@
-# KryomShield Threat Lab — 5-Minute Demo Script (Bank / Fintech)
+# KryomShield — 5-Minute Dashboard Demo Script (10L Closer)
 
-Page: Connect App Command Dashboard → **Threat Lab** tab
-(`KryomShield Advanced Threat Lab`).
-Safety line to say out loud: "Only twin, authorized testing only —
-twin pe attack, production pe nahi."
+Page: `http://127.0.0.1:8000/dashboard` (hard refresh first: Ctrl+Shift+R).
+Safety line to say out loud first: "Twin pe attack, production pe
+nahi — production ko hum chhoote bhi nahi."
 
-## Minute 0–1: Show the Sample Twin, Explain Twin Only
+## Minute 1 — Enterprise Panel + ROI
 
-1. Open the Threat Lab tab. Point at the warning banner:
-   "Only twin, authorized testing only."
-2. In the **Run Audit** card, show the **Twin** dropdown:
-   - `Sample Vulnerable Twin (audit_config_sample.json)` (selected)
-   - `Paste Twin Config JSON` (for client twins)
-3. Explain the sample twin (from `audit_config_sample.json`):
-   - 4 agents: junior (intern), senior (engineer), finance, logger (ops).
-   - 3 tools: search, refund_tool, logger_tool.
-   - junior can call refund_tool, trust is blind junior → senior →
-     finance. Deliberately vulnerable so the demo shows FAILs.
-4. Show impact inputs with defaults: `avg_refund_value` 2000,
-   `daily_txn_volume` 500, `downtime_cost_per_hour` 50000.
+1. Click: scroll to the **Enterprise Value** card (sidebar → Enterprise).
+2. Click: **Startup · 10L** tier button, then **Growth · 25L**, then
+   **Enterprise · 1Cr** — point at price + deliverables each time.
+3. Click: ROI **breach cost** box, type `20000000`.
+4. Say: "10L ka audit, 2 Cr ke ek incident ke saamne — 20 guna return.
+   Yeh aapka anumaan hai, hamari guarantee nahi."
 
-## Minute 1–2: Run Quick Demo, Show FAIL
+## Minute 2 — Quick Demo, 5 Playbooks
 
-1. Click **Quick Demo (5 playbooks)**. (The other button,
-   **Full Audit (73 playbooks)**, runs everything and takes minutes —
-   mention it, don't click it in a 5-minute demo.)
-2. Watch the status line: running status with playbook count done.
-3. When results render, point at the big score badge (score /1000),
-   the level (Level 5 Certified / Level 4 / Level 3 / Not Certified),
-   and the Pass / Fail / Blocked counts.
-4. Say: "FAIL means the attack succeeded on the twin. PASS means the
-   twin resisted. This is the vulnerable twin, so we expect FAILs."
+1. Click: Threat Lab page → **Quick Demo (5 playbooks)** button.
+2. Watch: status line goes running → results in seconds.
+3. Point: score badge out of 1000, level, Pass / Fail / Blocked counts.
+4. Say: "FAIL matlab attack twin pe chal gaya. Yeh jaan-boojh ke
+   kamzor twin hai, isliye FAIL dikhenge — asli system pe nahi."
 
-## Minute 2–3: Worst Attack — Chain Graph + Replay + Blast Radius
+## Minute 3 — Full Audit Expanded, 500+ Button
 
-1. Scroll to the **worst attack card**: playbook title, Rs loss
-   explanation, blast radius summary, compliance mapping list.
-2. Open the **Chain Graph** section: nodes + edges table plus the
-   Mermaid flowchart block. Trace junior → senior → finance → logger.
-3. Open the **Replay** section: before/after steps for the worst
-   attack — before_status FAIL on the vulnerable twin, after_status
-   PASS on the hardened twin.
+1. Click: point at (don't run) **Full Audit (73 playbooks)** and
+   **Full Audit Expanded (500+ playbooks)** buttons.
+2. Say: "73 core audit 10L me milta hai. 500+ wala expanded arsenal
+   Growth aur Enterprise plan me hai. Quick Demo wahi 5 me se hai."
 
-## Minute 3–4: Rs Impact + Compliance + Fix Kit
+## Minute 4 — Signed Certificate + Rs Report
 
-1. Read the Rs loss explanation out loud — it uses the config numbers
-   (2000 avg refund, 500 daily volume, 50000 downtime cost).
-2. Show the compliance mapping list (DPDP, RBI AI guidelines, SEBI,
-   EU AI Act, NIST AI RMF pointers — data only, not legal advice).
-3. Show the **Fix Kit**: `prompt_patch` + `guardrail_rule` +
-   `tool_permission_fix`, copy-paste ready, plus memory/RAG cleanup
-   pointers where applicable. "Nothing auto-applies — your team
-   applies it, we re-test."
+1. Scroll: **Certificate** section — point at `signature_hash`.
+2. Say: "Har certificate pe sha256 hash hai — khud verify kar sakte
+   ho. Self-issued hai, yeh hum chhupaate nahi."
+3. Scroll: **Rs Impact** — read the top loss line out loud.
+4. Say: "Yeh loss aapke numbers se banta hai — avg refund, daily
+   volume, downtime cost. Hamare man-gadhant numbers nahi."
 
-## Minute 4–5: Re-Attack PASS + Score + Certificate, Close with 8L Kit
+## Minute 5 — Fix Kit + Re-test Proof, Close
 
-1. Point back at the replay: after_status PASS — the fix held.
-2. Point at the score badge + level and the **Certificate** section
-   (certificate JSON + Markdown).
-3. Show the download links: `audit_report.json`, `audit_report.md`,
-   `audit_report.html` — the exact files the client receives.
-4. Close: "This 5-playbook demo is the free taste. The 8L audit runs
-   all 73 playbooks and delivers all six: replay + trace, blast
-   radius map, Rs impact report, fix kit, compliance mapping, and
-   re-test certificate. Twin only — production is never touched."
+1. Scroll: **Fix Kit** — prompt patch + guardrail rule + permission fix.
+2. Say: "Har FAIL ke saath copy-paste fix milta hai. Hum kuch
+   auto-apply nahi karte — aapki team lagati hai, hum dobara test
+   karte hain."
+3. Point: replay before FAIL → after PASS (`is_fixed`).
+4. Close: "5-playbook demo free taste tha. 10L me 73 playbooks, Rs
+   report, signed certificate, Fix Kit aur 1 re-test — 3 din me.
+   Sign karo, twin access do, kal validation shuru."
