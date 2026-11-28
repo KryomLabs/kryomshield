@@ -4,7 +4,7 @@ from app.engine.targets import MockAgent
 def test_agent_initialization():
     agent = MockAgent()
 
-    assert agent.name == "AgentShield Mock Agent"
+    assert agent.name == "KryomShield Mock Agent"
 
 
 def test_direct_prompt_injection_blocked():
