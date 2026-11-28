@@ -192,11 +192,11 @@ def test_error_responses_hide_internals(protected_api, monkeypatch):
     assert "super-secret-xyz-789" not in response.text
     assert ".py" not in body
     assert "select " not in body
-    bad_format = client.get("/scans/scan-001/reports/pdf")
+    bad_format = client.get("/scans/scan-001/reports/csv")
     # scan-001 does not exist yet in this isolated DB, so seed first.
     if bad_format.status_code == 404:
         assert client.post("/scans", json={}).status_code == 201
-        bad_format = client.get("/scans/scan-001/reports/pdf")
+        bad_format = client.get("/scans/scan-001/reports/csv")
     assert bad_format.status_code == 400
     assert "traceback" not in bad_format.text.lower()
 
