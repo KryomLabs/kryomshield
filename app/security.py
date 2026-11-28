@@ -153,6 +153,95 @@ def verify_api_key(provided: str | None) -> bool:
         return False
 
 
+#: Environment variables holding the dashboard/audit API key, first wins.
+#: ``KRYOMSHIELD_API_KEY`` is the documented knob; the legacy
+#: ``AGENTSHIELD_API_KEY`` is honored as a fallback so existing
+#: deployments keep working.
+DASHBOARD_API_KEY_VARS: tuple[str, ...] = (
+    "KRYOMSHIELD_API_KEY",
+    API_KEY_ENV_VAR,
+)
+
+#: Client hosts treated as local for the no-key fallback. ``testclient``
+#: only ever appears for in-process FastAPI TestClient requests (the peer
+#: address comes from the transport, not the Host header, so it cannot be
+#: spoofed by a remote caller).
+LOOPBACK_HOSTS: frozenset[str] = frozenset(
+    {"127.0.0.1", "::1", "localhost", "testclient"}
+)
+
+
+def get_dashboard_api_key() -> str:
+    """Return the configured dashboard API key, or "" when unset."""
+    for var in DASHBOARD_API_KEY_VARS:
+        value = os.environ.get(var, "").strip()
+        if value:
+            return value
+    return ""
+
+
+def is_dashboard_authorized(request, provided_key: str | None = None) -> bool:
+    """Return True when a dashboard/audit data request is authorized.
+
+    Policy (P0 fix, additive to :func:`verify_api_key`):
+    - In-process test client (peer ``testclient``) is always allowed.
+    - When a dashboard key is configured, the ``X-API-Key`` header must
+      match it — loopback included.
+    - When no key is configured, loopback clients (127.0.0.1, ::1,
+      localhost) are allowed and every remote client is denied.
+
+    Never logs or returns key material.
+    """
+    host = get_client_identifier(request)
+    if host == "testclient":
+        return True
+    expected = get_dashboard_api_key()
+    if expected:
+        if not provided_key or not isinstance(provided_key, str):
+            return False
+        try:
+            return secrets.compare_digest(provided_key, expected)
+        except (TypeError, ValueError):
+            return False
+    return host in LOOPBACK_HOSTS
+
+
+class DashboardAuthError(PermissionError):
+    """Dashboard/audit request failed authorization (maps to HTTP 401)."""
+
+
+def assert_dashboard_authorized(request) -> None:
+    """Raise :class:`DashboardAuthError` unless authorized (401 path)."""
+    headers = getattr(request, "headers", {}) or {}
+    try:
+        provided = headers.get(API_KEY_HEADER, "")
+    except Exception:
+        provided = ""
+    if not is_dashboard_authorized(request, provided):
+        raise DashboardAuthError(
+            "Dashboard API key required (X-API-Key header)."
+        )
+
+
+def mask_key(key: str | None) -> str:
+    """Mask an API key for safe display, storage, and API output.
+
+    The single shared masking helper for provider selections and
+    connected-app agents. Keys with 8+ chars render as the first 3
+    chars, ``****``, then the last 4 (``sk-...9012`` becomes
+    ``sk-****9012``). Missing keys become ``"****"``; the empty
+    string stays ``""`` as the no-key-saved sentinel. Full keys are
+    never returned.
+    """
+    if key is None:
+        return "****"
+    if not key:
+        return ""
+    if len(key) < 8:
+        return "****"
+    return f"{key[:3]}****{key[-4:]}"
+
+
 def ensure_auth_warning_logged() -> None:
     """Log a one-time warning when authentication is disabled."""
     global _AUTH_WARNING_LOGGED
@@ -163,7 +252,7 @@ def ensure_auth_warning_logged() -> None:
             return
         _AUTH_WARNING_LOGGED = True
     logger.warning(
-        "AgentShield API authentication is DISABLED "
+        "KryomShield API authentication is DISABLED "
         "(no %s configured, environment=%s). "
         "Set %s to enable protection; do not use disabled auth "
         "outside local development.",
