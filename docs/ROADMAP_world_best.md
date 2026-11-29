@@ -9,6 +9,28 @@ Conventions: **Files** = touch list. **Done when** = observable outcome.
 
 ---
 
+## Status — shipped on branch runtime-core
+
+- DONE: Runtime Core (1067) — event + PolicyGate + flight recorder +
+  kill-switch with real latency stats.
+- DONE: Taint (1106) — TaintTracker + ProvenanceGraph + lineage-aware
+  PolicyGate decisions.
+- DONE: LangGraph (1133) — LangGraphAdapter over the runtime core,
+  simulated execution, dict API without a langgraph install.
+- DONE: Evidence (1175) — lineage-cutoff declassification, evidence
+  manifest, board report + PDF.
+- DONE: API (1194) — `/api/runtime/*` router + dashboard Runtime Live
+  panel.
+- DONE: MCP Proxy (1219) — ToolProxy registry + MCP JSON-RPC proxy.
+- DONE: MCP API + Air-gapped (1251) — `/api/runtime/mcp` router +
+  offline ZIP bundle with stdlib-only `verify.py`.
+- DONE: Final Packaging (this change) — MCP decisions accounting fix,
+  pricing/docs sync, demo evidence script.
+- NEXT: CrewAI adapter, OpenAI Agents SDK adapter, continuous
+  monitoring SLOs, SOC2 / ISO 42001 evidence mapping.
+
+---
+
 ## Phase A — Fix P0 in 1 week (sellable + defensible)
 
 Goal: nothing fake, nothing open, nothing unbounded. A bank can run a trial
