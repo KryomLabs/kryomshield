@@ -106,7 +106,7 @@ main { padding: 16px 20px 32px; display: flex; flex-direction: column; gap: 16px
 
 .kpi-value { font-size: 26px; font-weight: 800; color: var(--neon); }
 
-.kpi-sub { font-size: 12px; color: var(--blue); }
+.kpi-sub { font-size: 12px; color: var(--blue); } .kpi-source { font-size: 11px; color: var(--muted); font-weight: 400; } .score-sub { font-size: 10px; color: var(--muted); display: block; text-align: right; } .badge.self-assessed { background: #1a2340; color: var(--muted); border: 1px dashed var(--muted); font-size: 10px; } .compliance-card strong.honest { font-size: 13px; font-weight: 700; color: var(--muted); }
 
 .grid-row { display: grid; grid-template-columns: 1fr 1.4fr 1fr; gap: 16px; }
 
@@ -306,7 +306,7 @@ main.dashboard-grid, #dashboard-grid.dashboard-grid {
 }
 .card-header h2 { margin: 0; flex: 1; }
 .card-header .kpi-label { flex: 1; font-size: 13px; color: var(--text); font-weight: 700; }
-.resize-hint { font-size: 10px; color: var(--muted); white-space: nowrap; }
+.resize-hint { font-size: 10px; color: var(--muted); white-space: nowrap; } body.layout-locked .resize-hint { display: none; } body.layout-locked .resize-handle, body.layout-locked .resize-r, body.layout-locked .resize-b { display: none; } body.layout-locked .card-header { cursor: default; } .view-menu { position: relative; display: inline-flex; } .view-dropdown { position: absolute; right: 0; top: calc(100% + 6px); z-index: 50; display: flex; flex-direction: column; gap: 6px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 8px; min-width: 160px; box-shadow: 0 14px 40px rgba(0,0,0,.35); } .view-dropdown.hidden { display: none; } .view-dropdown button { justify-content: flex-start; width: 100%; }
 .collapse-btn {
   background: transparent; color: var(--muted);
   border: 1px solid var(--panel-edge); border-radius: 6px;

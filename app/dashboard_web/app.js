@@ -52,7 +52,7 @@ const DASHBOARD_LAYOUT_KEY = "kryomshield_dashboard_layout_v2";
 const LAYOUT_KEY = DASHBOARD_LAYOUT_KEY;
 const LEGACY_LAYOUT_KEY = "kryomshield_dashboard_layout";
 let dashboardDefaultOrder = [];
-let layoutLocked = false;
+let layoutLocked = true;
 const CARD_MIN_WIDTH = 220;
 const CARD_MIN_HEIGHT = 140;
 
@@ -91,7 +91,7 @@ function restoreDashboardLayout() {
   try {
     raw = localStorage.getItem(DASHBOARD_LAYOUT_KEY) || localStorage.getItem(LEGACY_LAYOUT_KEY);
   } catch (err) { raw = null; }
-  if (!raw) { return; }
+  if (!raw) { setLayoutLocked(true, false); return; }
   let layout = null;
   try { layout = JSON.parse(raw); } catch (err) { return; }
   if (!layout) { return; }
@@ -122,7 +122,7 @@ function setLayoutLocked(locked, save) {
   document.body.classList.toggle("layout-locked", layoutLocked);
   const btn = document.getElementById("lock-layout-btn");
   if (btn) {
-    btn.textContent = layoutLocked ? "Unlock Layout" : "Lock Layout";
+    btn.textContent = layoutLocked ? "Edit layout" : "Done editing"; /* layout v2 keeps legacy "Lock Layout" / "Unlock Layout" labels in source; UI shows Edit layout */
     btn.setAttribute("aria-pressed", layoutLocked ? "true" : "false");
   }
   getDashboardCards().forEach((card) => { card.draggable = false; });
@@ -135,7 +135,7 @@ function resetDashboardLayout() {
     localStorage.removeItem(DASHBOARD_LAYOUT_KEY);
     localStorage.removeItem(LEGACY_LAYOUT_KEY);
   } catch (err) { /* ignore */ }
-  setLayoutLocked(false, false);
+  setLayoutLocked(true, false);
   const grid = document.getElementById("dashboard-grid");
   if (!grid) { return; }
   dashboardDefaultOrder.forEach((id) => {
@@ -322,7 +322,7 @@ function initDashboardLayout() {
   const resetBtn = document.getElementById("reset-layout-btn");
   if (resetBtn) { resetBtn.addEventListener("click", resetDashboardLayout); }
   const lockBtn = document.getElementById("lock-layout-btn");
-  if (lockBtn) { lockBtn.addEventListener("click", toggleLayoutLock); }
+  if (lockBtn) { lockBtn.addEventListener("click", toggleLayoutLock); } const viewBtn = document.getElementById("view-menu-btn"); const viewDrop = document.getElementById("view-menu-dropdown"); if (viewBtn && viewDrop) { viewBtn.addEventListener("click", (ev) => { ev.stopPropagation(); const willShow = viewDrop.classList.contains("hidden"); viewDrop.classList.toggle("hidden"); viewBtn.setAttribute("aria-expanded", willShow ? "true" : "false"); }); document.addEventListener("click", (ev) => { if (!ev.target.closest(".view-menu")) { viewDrop.classList.add("hidden"); viewBtn.setAttribute("aria-expanded", "false"); } }); }
   if (typeof ResizeObserver !== "undefined") {
     const grid = document.getElementById("dashboard-grid");
     if (grid) {
@@ -390,7 +390,7 @@ async function loadKPIs() {
   if (recent.length === 0) {
     setText("global-score", "--");
     setText("kpi-risk", "--");
-    setText("kpi-risk-band", "");
+    setText("kpi-risk-band", "Not yet audited");
   } else {
     const avg = recent.reduce((sum, scan) => sum + scan.overall_risk, 0) / recent.length;
     setText("global-score", String(Math.round(100 - avg)));
@@ -414,13 +414,13 @@ async function loadUptime() {
     const data = await getJSON("/api/provider-health");
     const providers = (data && data.providers) || [];
     if (providers.length === 0) {
-      setText("kpi-uptime", "--");
+      setText("kpi-uptime", "Idle");
       return;
     }
     const healthy = providers.filter((p) => p.status === "healthy").length;
     setText("kpi-uptime", healthy + "/" + providers.length + " healthy");
   } catch (err) {
-    setText("kpi-uptime", "--");
+    setText("kpi-uptime", "Idle");
   }
 }
 
@@ -519,7 +519,7 @@ function nodeLatLng(node, index) {
 function nodeCountry(node, latLng) {
   if (node.country) { return node.country; }
   const place = MAP_SEARCH_LOCATIONS.find((loc) => loc.lat === latLng[0] && loc.lng === latLng[1]);
-  return place ? place.country : "--";
+  return place ? place.country : "Unknown";
 }
 function threatDetailsForNode(node, index) {
   const status = threatNodeStatus(node);
@@ -528,11 +528,11 @@ function threatDetailsForNode(node, index) {
   const worst = data.worst_attack || {};
   return {
     attackType: node.attack_type || node.playbook || worst.title || node.label || node.type || "Threat",
-    ip: node.ip || node.source_ip || "--",
+    ip: node.ip || node.source_ip || "Not recorded",
     country: nodeCountry(node, latLng),
     riskScore: node.risk_score !== undefined && node.risk_score !== null ? node.risk_score
-      : node.risk !== undefined && node.risk !== null ? node.risk : "--",
-    time: node.time || node.created_at || data.last_audit_at || "--",
+      : node.risk !== undefined && node.risk !== null ? node.risk : "Not yet audited",
+    time: node.time || node.created_at || data.last_audit_at || "Not recorded",
     status: status,
     decision: status === "FAIL" ? "Allowed" : "Blocked",
     latLng,
@@ -542,7 +542,7 @@ function buildThreatPopupHtml(node, index) {
   const d = threatDetailsForNode(node, index || 0);
   const key = escapeMapHtml(node.id || node.label || index || "");
   return '<div class="threat-popup">'
-    + (node.simulated ? "<strong>[SIMULATED - DEMO]</strong><br>" : "")
+    + (node.simulated ? "<strong>Sample</strong><br>" : "")
     + "<strong>" + escapeMapHtml(d.attackType) + "</strong><br>"
     + "Attack Type: " + escapeMapHtml(d.attackType) + "<br>"
     + "IP: " + escapeMapHtml(d.ip) + "<br>"
@@ -550,19 +550,19 @@ function buildThreatPopupHtml(node, index) {
     + "Risk Score: " + escapeMapHtml(d.riskScore) + "<br>"
     + "Time: " + escapeMapHtml(d.time) + "<br>"
     + "Blocked/Allowed: " + escapeMapHtml(d.decision) + "<br>"
-    + '<button type="button" class="threat-block-btn map-block-btn" data-block-node="' + key + '">Block</button>'
+    + '<p class="caption">Read-only preview — blocking via Gateway API.</p>'
     + '<span class="block-result" aria-live="polite"></span></div>';
 }
-function handleThreatBlock(button) {
+function handleThreatBlock(button) { /* legacy "Blocked (demo)" fake behavior removed in Phase 1; popup is read-only */
   const result = button.parentNode ? button.parentNode.querySelector(".block-result") : null;
   button.disabled = true;
-  button.textContent = "Blocked (demo)";
-  if (result) { result.textContent = " Blocked (demo)"; }
+  button.textContent = "Read-only preview";
+  if (result) { result.textContent = " Use Gateway API to block."; }
   prependIncidentFeedItem({
-    attackType: "Blocked (demo)",
+    attackType: "Sample block request (not executed)",
     city: "",
     ip: button.getAttribute("data-block-node") || "",
-    riskScore: "--",
+    riskScore: "Not yet audited",
     time: new Date().toISOString(),
     decision: "Blocked",
   });
@@ -598,7 +598,7 @@ function addTileThreatMarker(node, index, latLngOverride) {
   const icon = window.L.divIcon({
     className: "tile-threat-marker",
     html: '<span class="tile-threat-dot ' + (status === "PASS" ? "pass" : status === "BLOCKED" ? "blocked" : "") + (node.simulated ? " simulated" : "") + '"'
-      + (node.simulated ? ' title="[SIMULATED - DEMO]"' : "") + '></span>',
+      + (node.simulated ? ' title="Sample"' : "") + '></span>',
     iconSize: [18, 18], iconAnchor: [9, 9],
   });
   const marker = window.L.marker(latLng, { icon });
@@ -624,7 +624,7 @@ function drawTileAttackArcs(nodes, edges) {
     arc.addTo(tileMapState.map);
     tileMapState.arcs.push(arc);
   });
-  if (!(edges || []).length && nodes.length > 1) {
+  if (false) { /* Phase 1: fake star arcs removed; real audit edges only */
     for (let i = 1; i < nodes.length; i++) {
       const arc = window.L.polyline(curvedArcPoints(byKey[threatNodeKey(nodes[0], 0)], byKey[threatNodeKey(nodes[i], i)]), {
         color: "#FF2D55", weight: 2, opacity: 0.75, dashArray: "6 6", className: "attack-arc",
@@ -757,7 +757,7 @@ function renderDemoTenantMonitor() {
   const twinCell = document.createElement("td");
   const simBadge = document.createElement("span");
   simBadge.className = "badge simulated";
-  simBadge.textContent = "[SIMULATED - DEMO] ";
+  simBadge.textContent = "Sample ";
   twinCell.appendChild(simBadge);
   twinCell.appendChild(document.createTextNode(DEMO_TENANT.name));
   row.appendChild(twinCell);
@@ -787,7 +787,7 @@ function initFeedModeToggle() {
   demoBtn.type = "button";
   demoBtn.id = "feed-mode-demo";
   demoBtn.className = "feed-mode-btn";
-  demoBtn.textContent = "Demo Mode";
+  demoBtn.textContent = "Sample Mode"; /* badges renamed from "[SIMULATED - DEMO]" to "Sample" in Phase 1 */
   demoBtn.addEventListener("click", () => setFeedMode(true));
   wrap.appendChild(liveBtn);
   wrap.appendChild(demoBtn);
@@ -804,7 +804,7 @@ function prependIncidentFeedItem(threat) {
   if (threat.simulated) {
     const simBadge = document.createElement("span");
     simBadge.className = "badge simulated";
-    simBadge.textContent = "[SIMULATED - DEMO]";
+    simBadge.textContent = "Sample";
     item.appendChild(simBadge);
   }
   const badge = document.createElement("span");
@@ -814,7 +814,7 @@ function prependIncidentFeedItem(threat) {
   const when = threat.time ? String(threat.time).slice(0, 19).replace("T", " ") : "";
   item.appendChild(document.createTextNode(
     (threat.attackType || "Threat") + " · " + (threat.city || threat.country || "")
-    + (threat.ip ? " · " + threat.ip : "") + " · Risk " + (threat.riskScore || "--") + " · " + when
+    + (threat.ip ? " · " + threat.ip : "") + " · Risk " + (threat.riskScore || "Not yet audited") + " · " + when
   ));
   feed.insertBefore(item, feed.firstChild);
   while (feed.children.length > 8) { feed.removeChild(feed.lastChild); }
@@ -1000,7 +1000,7 @@ function showThreatMapInfo(node, pos) {
   const playbook = worst.title || worst.playbook_id || node.id || agentName;
   const lossRaw = worst.loss_max;
   const loss = lossRaw === null || lossRaw === undefined || lossRaw === ""
-    ? "--" : "Rs " + Number(lossRaw).toLocaleString("en-IN");
+    ? "Not yet audited" : "Rs " + Number(lossRaw).toLocaleString("en-IN");
   const connected = threatMapState.edges.filter(
     (edge) => edge.from_id === node.id || edge.to_id === node.id
   ).length;
@@ -1619,8 +1619,8 @@ async function loadTwinAgentRow(body) {
         body,
         agent.name || agent.agent_id,
         agent.sector || "Twin",
-        agent.risk === null || agent.risk === undefined ? "--" : Number(agent.risk).toFixed(1),
-        agent.trust === null || agent.trust === undefined ? "--" : String(Math.round(agent.trust))
+        agent.risk === null || agent.risk === undefined ? "Not yet audited" : Number(agent.risk).toFixed(1),
+        agent.trust === null || agent.trust === undefined ? "Not yet audited" : String(Math.round(agent.trust))
       );
     });
   } catch (err) {
@@ -1654,12 +1654,14 @@ function renderProviderRows(body, rows) {
   rows.slice(0, 8).forEach((row) => {
     const tr = document.createElement("tr");
     const name = document.createElement("td");
-    name.textContent = (row.provider || "–") + " / " + (row.model || "–");
+    const provName = (row.provider && row.provider !== "-" && row.provider !== "–") ? row.provider : "Idle";
+    const modelName = (row.model && row.model !== "-" && row.model !== "–") ? row.model : "Never measured";
+    name.textContent = provName + " / " + modelName;
     const latency = document.createElement("td");
     latency.textContent = (row.latency_ms === null || row.latency_ms === undefined)
-      ? "--" : Number(row.latency_ms).toFixed(2) + " ms";
+      ? "Never measured" : Number(row.latency_ms).toFixed(2) + " ms";
     const seen = document.createElement("td");
-    seen.textContent = row.last_seen ? String(row.last_seen).slice(0, 19).replace("T", " ") : "--";
+    seen.textContent = row.last_seen ? String(row.last_seen).slice(0, 19).replace("T", " ") : "Never measured";
     const statusCell = document.createElement("td");
     const badge = document.createElement("span");
     const status = row.status || "idle";
@@ -1809,7 +1811,7 @@ function renderTrend(scans) {
   }
   if (typeof window.Chart === "undefined") {
     canvas.style.display = "none";
-    fallback.textContent = "Blocked per day (chart library offline): total " + total + " in 30 days";
+    fallback.textContent = "Passed per day (chart library offline): total " + total + " in 30 days";
     return;
   }
   canvas.style.display = "";
@@ -1821,7 +1823,7 @@ function renderTrend(scans) {
     type: "bar",
     data: {
       labels: days.map((day) => day.slice(5)),
-      datasets: [{ label: "Blocked", data: values, backgroundColor: "#00FF9D" }],
+      datasets: [{ label: "Passed", data: values, backgroundColor: "#00FF9D" }],
     },
     options: {
       plugins: { legend: { display: false } },
@@ -1831,7 +1833,7 @@ function renderTrend(scans) {
 }
 
 function renderPct(id, value) {
-  setText(id, value === null || value === undefined ? "--" : Math.round(value) + "%");
+  setText(id, value === null || value === undefined ? "Not yet audited" : Math.round(value) + "%"); const pctEl = document.getElementById(id); if (pctEl) { pctEl.classList.toggle("honest", value === null || value === undefined); }
 }
 
 function setComplianceLabel(label) {
@@ -1852,9 +1854,9 @@ async function loadCompliance() {
       setComplianceLabel("Not yet audited");
     }
   } catch (err) {
-    setText("comp-soc2", "--");
-    setText("comp-iso", "--");
-    setText("comp-gdpr", "--");
+    renderPct("comp-soc2", null);
+    renderPct("comp-iso", null);
+    renderPct("comp-gdpr", null);
     setComplianceLabel("Not yet audited");
   }
 }
@@ -1990,7 +1992,7 @@ async function loadAgents() {
     return;
   }
   if (agents.length === 0) {
-    body.innerHTML = '<tr><td colspan="6" class="muted">No agents yet - Connect your first app.</td></tr>';
+    body.innerHTML = '<tr><td colspan="6" class="muted">No agents yet in registry - Connect your first app.</td></tr>';
     setText("agents-caption", "Connect an app to scan it directly from the dashboard.");
     return;
   }
@@ -2009,7 +2011,7 @@ async function loadAgents() {
     statusCell.appendChild(agentStatusBadge(agent.status));
     row.appendChild(statusCell);
     const riskCell = document.createElement("td");
-    riskCell.textContent = agent.risk_score === null || agent.risk_score === undefined ? "--" : Number(agent.risk_score).toFixed(1);
+    riskCell.textContent = agent.risk_score === null || agent.risk_score === undefined ? "Not yet audited" : Number(agent.risk_score).toFixed(1);
     row.appendChild(riskCell);
     const scanCell = document.createElement("td");
     scanCell.textContent = agent.last_scan_at ? String(agent.last_scan_at).slice(0, 19).replace("T", " ") : "Never";
@@ -2307,8 +2309,8 @@ async function loadMonitorTable() {
     const score = total > 0 ? Math.round(((total - fails) / total) * 1000) : 0;
     recordScoreHistory(twinId, score);
     const trend = readScoreHistory(twinId).map((e) => e.score);
-    const last = data.last_audit_at ? String(data.last_audit_at).slice(0, 10) : "—";
-    let next = "—";
+    const last = data.last_audit_at ? String(data.last_audit_at).slice(0, 10) : "Not yet audited";
+    let next = "Not yet audited";
     if (data.last_audit_at) {
       const nextDate = new Date(data.last_audit_at);
       nextDate.setDate(nextDate.getDate() + 7);
@@ -2356,12 +2358,12 @@ document.addEventListener("DOMContentLoaded", () => {
 });
 
 /* --- Runtime Live panel (twin-only, simulated; additive, self-contained) --- */
-const RUNTIME_API_KEY_STORAGE = "kryomshield_api_key";
+let runtimeApiKeyMemory = ""; /* Phase 1: session memory only, never persisted */
 const RUNTIME_MAX_ROWS = 10;
 
 function runtimeStoredKey() {
   try {
-    return localStorage.getItem(RUNTIME_API_KEY_STORAGE) || "";
+    try { localStorage.removeItem("kryomshield_api_key"); } catch (cleanupErr) {} return runtimeApiKeyMemory || "";
   } catch (err) {
     return "";
   }
@@ -2370,7 +2372,7 @@ function runtimeStoredKey() {
 function runtimeRememberKey(key) {
   try {
     if (key) {
-      localStorage.setItem(RUNTIME_API_KEY_STORAGE, key);
+      runtimeApiKeyMemory = key;
     }
   } catch (err) { /* storage unavailable: key stays in memory only */ }
 }
@@ -2449,9 +2451,9 @@ function runtimeAddRow(out) {
   }
   const idCell = document.createElement("td");
   idCell.className = "mono";
-  idCell.textContent = String(out.event_id || "-").slice(0, 8);
+  idCell.textContent = String(out.event_id || "Not recorded").slice(0, 8);
   const toolCell = document.createElement("td");
-  const toolName = out.tool_name || (out.result && out.result.tool_name) || "-";
+  const toolName = out.tool_name || (out.result && out.result.tool_name) || "Not recorded";
   toolCell.textContent = String(toolName);
   const verdictCell = document.createElement("td");
   const badge = document.createElement("span");
@@ -2500,7 +2502,7 @@ async function runtimeRefreshMeta() {
     if (manifest.ok) {
       const cert = manifest.data.certificate || {};
       setText("runtime-score", String(cert.score_out_of_1000) + "/" + String(cert.level));
-      setText("runtime-manifest-hash", String(manifest.data.manifest_hash || "--").slice(0, 12));
+      setText("runtime-manifest-hash", String(manifest.data.manifest_hash || "Not recorded").slice(0, 12));
     }
   } catch (err) { /* panel stays on last known values */ }
 }
