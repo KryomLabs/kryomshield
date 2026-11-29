@@ -92,17 +92,27 @@ def _doc(*names: str) -> str:
     raise AssertionError(f"missing doc, tried {names}")
 
 
-def _ensure_demo_evidence() -> None:
-    """Run the demo script once when its outputs are missing."""
-    if Path("docs/demo/airgapped_bundle.zip").is_file():
-        return
+#: Fixed timestamp keeping demo outputs deterministic in tests.
+_FIXED_DEMO_TIMESTAMP = "2026-01-01T00:00:00+00:00"
+
+
+def _run_demo_evidence(output_dir: Path) -> Path:
+    """Run the demo script into ``output_dir`` (never docs/demo)."""
     proc = subprocess.run(
-        [sys.executable, "scripts/generate_demo_evidence.py"],
+        [
+            sys.executable,
+            "scripts/generate_demo_evidence.py",
+            "--output-dir",
+            str(output_dir),
+            "--fixed-timestamp",
+            _FIXED_DEMO_TIMESTAMP,
+        ],
         capture_output=True,
         text=True,
         timeout=300,
     )
     assert proc.returncode == 0, proc.stderr[-2000:]
+    return output_dir
 
 
 # --- MCP decisions accounting fix ------------------------------------------------
@@ -246,35 +256,29 @@ def test_roadmap_marks_phases_done() -> None:
 # --- Demo evidence ---------------------------------------------------------------------
 
 
-def test_demo_script_generates_verified_manifest() -> None:
-    proc = subprocess.run(
-        [sys.executable, "scripts/generate_demo_evidence.py"],
-        capture_output=True,
-        text=True,
-        timeout=300,
-    )
-    assert proc.returncode == 0, proc.stderr[-2000:]
+def test_demo_script_generates_verified_manifest(tmp_path: Path) -> None:
+    out = _run_demo_evidence(tmp_path)
     manifest = json.loads(
-        Path("docs/demo/manifest.json").read_text(encoding="utf-8")
+        (out / "manifest.json").read_text(encoding="utf-8")
     )
     assert manifest["chain_verified"] is True
     assert manifest["verdict_counts_source"] == "decisions"
-    assert Path("docs/demo/board_report.json").is_file()
-    assert Path("docs/demo/summary.md").is_file()
+    assert (out / "board_report.json").is_file()
+    assert (out / "summary.md").is_file()
 
 
-def test_demo_bundle_has_8_files() -> None:
-    _ensure_demo_evidence()
-    with zipfile.ZipFile("docs/demo/airgapped_bundle.zip") as bundle:
+def test_demo_bundle_has_8_files(tmp_path: Path) -> None:
+    out = _run_demo_evidence(tmp_path)
+    with zipfile.ZipFile(out / "airgapped_bundle.zip") as bundle:
         names = bundle.namelist()
     assert len(names) == 8, names
     assert "verify.py" in names
     assert "manifest.json" in names
 
 
-def test_demo_bundle_verifies_offline() -> None:
-    _ensure_demo_evidence()
-    result = verify_airgapped_bundle("docs/demo/airgapped_bundle.zip")
+def test_demo_bundle_verifies_offline(tmp_path: Path) -> None:
+    out = _run_demo_evidence(tmp_path)
+    result = verify_airgapped_bundle(str(out / "airgapped_bundle.zip"))
     assert result["chain_verified"] is True
     assert result["manifest_hash_match"] is True
     assert result["files_present"] is True
