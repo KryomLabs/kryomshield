@@ -430,16 +430,31 @@ def _money_text(value: float, currency: str) -> str:
     return f"{value:,.0f} {currency}"
 
 
+class CancelledAudit(Exception):
+    """Raised by an ``on_progress`` callback to stop the run early."""
+
+
 class FullAuditRunner:
     """Run a full before/after audit and write three reports."""
 
-    def run_audit(self, config: AuditConfig) -> dict[str, Any]:
+    def run_audit(
+        self,
+        config: AuditConfig,
+        on_progress: Any = None,
+    ) -> dict[str, Any]:
         """Execute the audit; write reports; return the audit dict.
+
+        Args:
+            config: Validated audit configuration.
+            on_progress: Optional ``(done, total)`` callback fired after
+                each playbook. May raise :class:`CancelledAudit` to stop
+                the run early (no reports are written then).
 
         Raises:
             TypeError: For a non-AuditConfig config.
             ValueError: For unknown playbook ids.
             FileNotFoundError: When the twin config path is missing.
+            CancelledAudit: When ``on_progress`` cancels the run.
         """
         if not isinstance(config, AuditConfig):
             raise TypeError(
@@ -500,7 +515,8 @@ class FullAuditRunner:
                 "tested_on": "Twin (not production)",
             },
         )
-        for playbook in selected:
+        total_selected = len(selected)
+        for position, playbook in enumerate(selected, start=1):
             result = runner.run(playbook, vulnerable_twin, context)
             result_objects.append(result)
             status = _status_of(result)
@@ -561,6 +577,8 @@ class FullAuditRunner:
                     "chain_graph": graph_dict,
                 }
             )
+            if on_progress is not None:
+                on_progress(position, total_selected)
         score_result = KryomShieldScore().calculate(result_objects, blast_list)
         tested_ids = [playbook.id for playbook in selected]
         certificate = CertificateGenerator().generate_json(
