@@ -108,6 +108,30 @@ from agentshield.threat_lab.tool_poisoning import (
     ToolOutputPoison,
 )
 from agentshield.threat_lab.twin import MockTwin, TwinProtocol
+from agentshield.threat_lab.runtime import (
+    FlightRecorder,
+    KillSwitch,
+    PolicyDecision,
+    PolicyGate,
+    ProvenanceGraph,
+    RuntimeEvent,
+    TaintTracker,
+)
+from agentshield.threat_lab.adapters import (
+    HAS_LANGGRAPH,
+    LangGraphAdapter,
+    LangGraphCallback,
+    MCPProxy,
+    ToolProxy,
+    ToolSpec,
+)
+from agentshield.threat_lab.evidence import (
+    EvidenceManifest,
+    build_airgapped_bundle,
+    build_board_report,
+    export_board_report_pdf,
+    verify_airgapped_bundle,
+)
 
 __all__ = [
     "AUDIT_LOG_FILENAME",
@@ -187,4 +211,22 @@ __all__ = [
     "filter_pricing_view",
     "get_tier",
     "schedule_scan",
+    "RuntimeEvent",
+    "PolicyGate",
+    "FlightRecorder",
+    "KillSwitch",
+    "PolicyDecision",
+    "TaintTracker",
+    "ProvenanceGraph",
+    "LangGraphAdapter",
+    "LangGraphCallback",
+    "HAS_LANGGRAPH",
+    "ToolProxy",
+    "ToolSpec",
+    "MCPProxy",
+    "EvidenceManifest",
+    "build_board_report",
+    "export_board_report_pdf",
+    "build_airgapped_bundle",
+    "verify_airgapped_bundle",
 ]
