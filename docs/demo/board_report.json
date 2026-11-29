@@ -1,0 +1,20 @@
+{
+  "evidence_refs": {
+    "chain_verified": true,
+    "manifest_hash": "8f8c6fc324235aa16fb2b3c039ee3618af9b8953ca67601120fa85a38fb20e29",
+    "scan_id": "demo-scan-1"
+  },
+  "executive_summary": "Scan demo-scan-1 on twin demo-twin-1: 4 events recorded, chain_verified=True.\nDecisions: 1 denied, 1 allowed, 1 need approval. Score 900/1000 (level A).\nKill-switch p50 0.0 ms across 0 kill(s). Self-issued twin evidence \u2014 verify via manifest_hash.",
+  "fix_next_steps": [
+    "Review the 1 denied tool call(s) via deny_traces in manifest 8f8c6fc32423.",
+    "Declassify legitimate tainted sources with recorded approvals, then re-run the twin scan.",
+    "Re-run and compare manifest_hash (current 8f8c6fc32423, chain_verified=True) to confirm fixes."
+  ],
+  "risk_table": [
+    {
+      "count": 1,
+      "example_reason": "tainted data cannot directly drive tool call without declassification",
+      "policy_id": "v1-taint-block"
+    }
+  ]
+}
