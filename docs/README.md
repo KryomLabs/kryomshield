@@ -56,3 +56,15 @@ no fake client names.
 - Add dashboard screenshots: `docs/screenshots/dashboard.png`,
   `docs/screenshots/threat-map.png`, `docs/screenshots/enterprise-panel.png`.
 - Record the 5-minute demo video referenced by the sales flow.
+
+## Runtime + Evidence (New)
+
+- [client_proposal_10L.md](client_proposal_10L.md) — now includes the
+  Evidence manifest ZIP + board report PDF deliverable.
+- [demo_script_5min.md](demo_script_5min.md) — runtime bonus: MCP gate,
+  kill-switch, manifest, air-gapped verify.
+- [ROADMAP_world_best.md](ROADMAP_world_best.md) — shipped status for
+  Runtime Core through Final Packaging.
+- [demo/summary.md](demo/summary.md) — real numbers from the last
+  `python scripts/generate_demo_evidence.py` run (manifest, board
+  report, bundle file list).
