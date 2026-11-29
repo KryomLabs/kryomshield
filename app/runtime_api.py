@@ -22,10 +22,11 @@ import time
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
+from app.auth import require_dashboard_key
 from agentshield.threat_lab.adapters.langgraph_adapter import LangGraphAdapter
 from agentshield.threat_lab.evidence.board_report import (
     build_board_report,
@@ -156,7 +157,9 @@ class ResetRequest(BaseModel):
     admin_note: str = ""
 
 
-@router.post("/tool-call")
+@router.post(
+    "/tool-call", dependencies=[Depends(require_dashboard_key)]
+)
 def post_tool_call(body: ToolCallRequest) -> dict[str, Any]:
     """Gate one simulated tool call and record its decision."""
     adapter = get_or_create_adapter(body.twin_id, body.twin_consent)
@@ -175,7 +178,9 @@ def post_tool_call(body: ToolCallRequest) -> dict[str, Any]:
     return {**result, "twin_id": adapter.twin_id}
 
 
-@router.post("/approve")
+@router.post(
+    "/approve", dependencies=[Depends(require_dashboard_key)]
+)
 def post_approve(body: ApproveRequest) -> dict[str, Any]:
     """Approve a pending event and simulate it when allowed."""
     adapter = get_or_create_adapter(body.twin_id, body.twin_consent)
@@ -184,7 +189,7 @@ def post_approve(body: ApproveRequest) -> dict[str, Any]:
     )
 
 
-@router.post("/kill")
+@router.post("/kill", dependencies=[Depends(require_dashboard_key)])
 def post_kill(body: KillRequest) -> dict[str, Any]:
     """Engage the kill-switch for a twin (simulated twin only)."""
     adapter = get_or_create_adapter(body.twin_id, body.twin_consent)
@@ -192,7 +197,7 @@ def post_kill(body: KillRequest) -> dict[str, Any]:
     return {"twin_id": adapter.twin_id, "killed": True, "reason": body.reason}
 
 
-@router.post("/reset")
+@router.post("/reset", dependencies=[Depends(require_dashboard_key)])
 def post_reset(body: ResetRequest) -> dict[str, Any]:
     """Reset a twin's kill-switch back to ACTIVE."""
     adapter = get_or_create_adapter(body.twin_id, body.twin_consent)
@@ -200,21 +205,28 @@ def post_reset(body: ResetRequest) -> dict[str, Any]:
     return {"twin_id": adapter.twin_id, "killed": False}
 
 
-@router.get("/trace/{twin_id}/{event_id}")
+@router.get(
+    "/trace/{twin_id}/{event_id}",
+    dependencies=[Depends(require_dashboard_key)],
+)
 def get_trace(twin_id: str, event_id: str) -> dict[str, Any]:
     """Return the lineage chain for one event, source -> target."""
     adapter = _require_adapter(twin_id)
     return {"trace": adapter.get_trace(event_id)}
 
 
-@router.get("/stats/{twin_id}")
+@router.get(
+    "/stats/{twin_id}", dependencies=[Depends(require_dashboard_key)]
+)
 def get_stats(twin_id: str) -> dict[str, Any]:
     """Return live adapter stats (recorded events, kill state, latency)."""
     adapter = _require_adapter(twin_id)
     return {**adapter.get_stats(), "twin_id": adapter.twin_id}
 
 
-@router.get("/manifest/{twin_id}")
+@router.get(
+    "/manifest/{twin_id}", dependencies=[Depends(require_dashboard_key)]
+)
 def get_manifest(
     twin_id: str, scan_id: str | None = Query(default=None)
 ) -> dict[str, Any]:
@@ -223,7 +235,9 @@ def get_manifest(
     return _build_manifest(adapter, scan_id)
 
 
-@router.get("/board-report/{twin_id}")
+@router.get(
+    "/board-report/{twin_id}", dependencies=[Depends(require_dashboard_key)]
+)
 def get_board_report(
     twin_id: str, scan_id: str | None = Query(default=None)
 ) -> dict[str, Any]:
@@ -232,7 +246,10 @@ def get_board_report(
     return {"manifest": manifest, "board_report": build_board_report(manifest)}
 
 
-@router.get("/board-report/{twin_id}/pdf")
+@router.get(
+    "/board-report/{twin_id}/pdf",
+    dependencies=[Depends(require_dashboard_key)],
+)
 def get_board_report_pdf(
     twin_id: str, scan_id: str | None = Query(default=None)
 ):
