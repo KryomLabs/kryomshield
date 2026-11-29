@@ -976,6 +976,85 @@ def get_provider_stats(
     return stats
 
 
+def get_provider_health(
+    db_path: str | Path | None = None,
+) -> list[dict[str, Any]]:
+    """Return per-provider health from measured evidence (no hardcoding).
+
+    Every implemented provider appears exactly once. Status is derived
+    from real stored scan activity: ``idle`` when the provider was never
+    used, ``down`` when its latest scan recorded errors, ``healthy``
+    otherwise. Latency is the measured average (None when unmeasured).
+    """
+    from app.providers.registry import list_providers
+
+    resolved = _resolve_db_path(db_path)
+    initialize_database(resolved)
+    with _connect(resolved) as connection:
+        activity = connection.execute(
+            """
+            SELECT scan_metrics.provider_name AS provider_name,
+                   scan_metrics.model AS model,
+                   scan_metrics.error_count AS errors,
+                   scan_metrics.avg_latency_ms AS latency,
+                   COALESCE(
+                       scans.completed_at, scans.started_at
+                   ) AS completed_at
+            FROM scan_metrics
+            JOIN scans ON scans.scan_id = scan_metrics.scan_id
+            ORDER BY COALESCE(
+                       scans.completed_at, scans.started_at
+                   ) DESC,
+                   scans.rowid DESC
+            """
+        ).fetchall()
+        totals = connection.execute(
+            """
+            SELECT provider_name,
+                   COUNT(*) AS scans,
+                   SUM(error_count) AS errors,
+                   AVG(avg_latency_ms) AS avg_latency
+            FROM scan_metrics
+            GROUP BY provider_name
+            """
+        ).fetchall()
+    latest: dict[str, Any] = {}
+    for row in activity:
+        name = str(row["provider_name"] or "")
+        if name and name not in latest:
+            latest[name] = row
+    by_name = {str(row["provider_name"] or ""): row for row in totals}
+    health = []
+    for name in list_providers():
+        row = by_name.get(name)
+        scans = int(row["scans"]) if row is not None else 0
+        errors = int(row["errors"] or 0) if row is not None else 0
+        latency = row["avg_latency"] if row is not None else None
+        last = latest.get(name)
+        last_seen = last["completed_at"] if last is not None else None
+        model = str(last["model"] or "") if last is not None else ""
+        if scans == 0:
+            status = "idle"
+        elif last is not None and int(last["errors"] or 0) > 0:
+            status = "down"
+        else:
+            status = "healthy"
+        health.append(
+            {
+                "provider": name,
+                "model": model or "-",
+                "status": status,
+                "latency_ms": (
+                    round(float(latency), 3) if latency is not None else None
+                ),
+                "last_seen": last_seen,
+                "scans": scans,
+                "errors": errors,
+            }
+        )
+    return health
+
+
 def delete_scan(
     scan_id: str, db_path: str | Path | None = None
 ) -> bool:
