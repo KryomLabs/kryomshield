@@ -99,18 +99,30 @@ def test_hardened_logic_from_page(tmp_path: Path) -> None:
 
 
 def test_no_duplicate_routes() -> None:
-    paths = [getattr(route, "path", "") for route in app.routes]
+    # Owner-approved update (P1 real-work task): the cancel endpoint
+    # registers DELETE on the same job path that GET uses for status.
+    # Same path + different method is standard REST, not a duplicate,
+    # so idempotency is checked per (method, path) pair instead of
+    # per path. A second register_routes() call must still add nothing.
+    pairs = [
+        (
+            ",".join(sorted(getattr(route, "methods", set()) or ())),
+            getattr(route, "path", ""),
+        )
+        for route in app.routes
+    ]
     for expected in (
-        "/dashboard/threat-lab",
-        "/dashboard/threat-lab/api/run",
-        "/dashboard/threat-lab/api/jobs/{job_id}",
-        "/dashboard/threat-lab/api/jobs/{job_id}/result",
-        "/dashboard/threat-lab/api/jobs/{job_id}/download",
+        ("GET", "/dashboard/threat-lab"),
+        ("POST", "/dashboard/threat-lab/api/run"),
+        ("GET", "/dashboard/threat-lab/api/jobs/{job_id}"),
+        ("DELETE", "/dashboard/threat-lab/api/jobs/{job_id}"),
+        ("GET", "/dashboard/threat-lab/api/jobs/{job_id}/result"),
+        ("GET", "/dashboard/threat-lab/api/jobs/{job_id}/download"),
     ):
-        assert paths.count(expected) == 1, expected
+        assert pairs.count(expected) == 1, expected
+    before = len(app.routes)
     register_routes(app)  # second call must not duplicate
-    again = [getattr(route, "path", "") for route in app.routes]
-    assert again.count("/dashboard/threat-lab") == 1
+    assert len(app.routes) == before
 
 
 def test_existing_routes_intact() -> None:
