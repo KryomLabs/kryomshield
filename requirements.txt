@@ -1,4 +1,5 @@
-fastapi
+fastapi==0.135.2
+starlette==1.0.0
 uvicorn
 streamlit
 pydantic

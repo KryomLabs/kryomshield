@@ -3,7 +3,7 @@
 **Full Red Team Operation for AI Agents — Attacker, Auditor, Fixer.**
 
 [![CI](https://github.com/KryomLabs/kryomshield/actions/workflows/ci.yml/badge.svg)](https://github.com/KryomLabs/kryomshield/actions)
-![Tests](https://img.shields.io/badge/tests-1265%20passed-brightgreen)
+![Tests](https://img.shields.io/badge/tests-1266%20passed-brightgreen)
 ![Playbooks](https://img.shields.io/badge/playbooks-500%2B-blue)
 ![Commits](https://img.shields.io/badge/commits-172-orange)
 ![Python](https://img.shields.io/badge/python-3.13-blue)
@@ -156,7 +156,7 @@ Enterprise adds: dedicated red team, legal cover docs, investor trust badge.
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-1265 passed, 0 failed. Single file:
+1266 passed, 0 failed. Single file:
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest tests/tests/test_p0_fixes.py -q

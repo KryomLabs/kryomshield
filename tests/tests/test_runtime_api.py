@@ -373,8 +373,56 @@ def test_runtime_routes_carry_auth_dependency() -> None:
     for route in app.routes:
         path = getattr(route, "path", None)
         if path in found:
-            found[path] = len(getattr(route, "dependencies", []) or []) > 0
+            deps = list(getattr(route, "dependencies", []) or [])
+            dependant_deps = list(
+                getattr(getattr(route, "dependant", None), "dependencies", [])
+                or []
+            )
+            found[path] = len(deps) > 0 or len(dependant_deps) > 0
     assert all(found.values()), found
+
+
+def test_runtime_route_auth_guard_denies_remote_401() -> None:
+    """Execute the wired auth guard from a real route: remote gets 401.
+
+    Resolves the actual ``require_dashboard_key`` callable from the
+    route (checking both ``route.dependencies`` and
+    ``route.dependant.dependencies`` so FastAPI internal moves do not
+    break it) and runs it against a remote stub request. This proves
+    the guard is really wired, not just counted. A plain TestClient
+    call cannot prove this: in-process test clients always pass the
+    dashboard guard by design.
+    """
+    target = "/api/runtime/stats/{twin_id}"
+    matches = [
+        route for route in app.routes
+        if getattr(route, "path", None) == target
+    ]
+    assert matches, target
+    route = matches[0]
+    entries = list(getattr(route, "dependencies", []) or [])
+    entries += list(
+        getattr(getattr(route, "dependant", None), "dependencies", []) or []
+    )
+    guards = [
+        guard for guard in (
+            getattr(entry, "dependency", None)
+            or getattr(entry, "call", None)
+            for entry in entries
+        )
+        if getattr(guard, "__name__", "") == "require_dashboard_key"
+    ]
+    assert guards, target
+    req = SimpleNamespace(
+        client=SimpleNamespace(host="203.0.113.9"),
+        headers={},
+        method="GET",
+        url=SimpleNamespace(path="/api/runtime/stats/x"),
+    )
+    for guard in guards:
+        with pytest.raises(HTTPException) as exc:
+            guard(req)
+        assert exc.value.status_code == 401
 
 
 # --- Secrets ---------------------------------------------------------------------------

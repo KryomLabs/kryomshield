@@ -273,7 +273,12 @@ def test_runtime_mcp_routes_carry_auth_dependency() -> None:
     for route in app.routes:
         path = getattr(route, "path", None)
         if path in found:
-            found[path] = len(getattr(route, "dependencies", []) or []) > 0
+            deps = list(getattr(route, "dependencies", []) or [])
+            dependant_deps = list(
+                getattr(getattr(route, "dependant", None), "dependencies", [])
+                or []
+            )
+            found[path] = len(deps) > 0 or len(dependant_deps) > 0
     assert all(found.values()), found
 
 
