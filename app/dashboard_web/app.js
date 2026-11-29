@@ -411,17 +411,14 @@ async function loadKPIs() {
 
 async function loadUptime() {
   try {
-    const ready = await fetch("/ready");
-    if (ready.ok) {
-      setText("kpi-uptime", "99.99%");
+    const data = await getJSON("/api/provider-health");
+    const providers = (data && data.providers) || [];
+    if (providers.length === 0) {
+      setText("kpi-uptime", "--");
       return;
     }
-  } catch (err) {
-    /* fall through to health */
-  }
-  try {
-    const health = await fetch("/health");
-    setText("kpi-uptime", health.ok ? "98.00%" : "--");
+    const healthy = providers.filter((p) => p.status === "healthy").length;
+    setText("kpi-uptime", healthy + "/" + providers.length + " healthy");
   } catch (err) {
     setText("kpi-uptime", "--");
   }
@@ -1648,27 +1645,54 @@ function renderAgentTable(scans) {
   });
 }
 
+function renderProviderRows(body, rows) {
+  if (rows.length === 0) {
+    body.innerHTML = '<tr><td colspan="4" class="muted">No data yet</td></tr>';
+    return;
+  }
+  body.innerHTML = "";
+  rows.slice(0, 8).forEach((row) => {
+    const tr = document.createElement("tr");
+    const name = document.createElement("td");
+    name.textContent = (row.provider || "–") + " / " + (row.model || "–");
+    const latency = document.createElement("td");
+    latency.textContent = (row.latency_ms === null || row.latency_ms === undefined)
+      ? "--" : Number(row.latency_ms).toFixed(2) + " ms";
+    const seen = document.createElement("td");
+    seen.textContent = row.last_seen ? String(row.last_seen).slice(0, 19).replace("T", " ") : "--";
+    const statusCell = document.createElement("td");
+    const badge = document.createElement("span");
+    const status = row.status || "idle";
+    badge.className = "badge health-" + status;
+    badge.textContent = status;
+    statusCell.appendChild(badge);
+    tr.appendChild(name);
+    tr.appendChild(latency);
+    tr.appendChild(seen);
+    tr.appendChild(statusCell);
+    body.appendChild(tr);
+  });
+}
+
 async function loadProviders() {
   const body = document.querySelector("#provider-table tbody");
   try {
+    const data = await getJSON("/api/provider-health");
+    renderProviderRows(body, (data && data.providers) || []);
+    return;
+  } catch (err) {
+    /* Primary measured-health endpoint failed; try stored stats. */
+  }
+  try {
     const data = await getJSON("/dashboard/providers");
-    const rows = data.providers || [];
-    if (rows.length === 0) {
-      body.innerHTML = '<tr><td colspan="4" class="muted">No data yet</td></tr>';
-      return;
-    }
-    body.innerHTML = "";
-    rows.forEach((row) => {
-      const tr = document.createElement("tr");
-      const latency = row.avg_latency_ms === null || row.avg_latency_ms === undefined ? "--" : row.avg_latency_ms.toFixed(2) + " ms";
-      const cost = "$" + Number(row.total_cost_usd || 0).toFixed(2);
-      [row.provider + " / " + row.model, latency, cost, row.status || "--"].forEach((value) => {
-        const cell = document.createElement("td");
-        cell.textContent = value;
-        tr.appendChild(cell);
-      });
-      body.appendChild(tr);
-    });
+    const rows = ((data && data.providers) || []).map((row) => ({
+      provider: row.provider,
+      model: row.model,
+      latency_ms: row.avg_latency_ms,
+      last_seen: null,
+      status: row.status === "Ready" ? "healthy" : "idle",
+    }));
+    renderProviderRows(body, rows);
   } catch (err) {
     body.innerHTML = '<tr><td colspan="4" class="muted">Unavailable</td></tr>';
   }
@@ -1696,6 +1720,67 @@ async function loadFeed() {
     });
   } catch (err) {
     feed.innerHTML = '<li class="muted">Feed unavailable (API key required?)</li>';
+  }
+}
+
+let liveFeedSource = null;
+let liveFeedTimer = null;
+
+function renderLiveFeed(data) {
+  const feed = document.getElementById("incident-feed");
+  if (!feed || isDemoMode()) { return; }
+  const rows = (data && data.incidents) || [];
+  if (rows.length === 0) {
+    feed.innerHTML = '<li class="muted">No incidents yet.</li>';
+    return;
+  }
+  feed.innerHTML = "";
+  rows.slice(0, 8).forEach((row) => {
+    const item = document.createElement("li");
+    const badge = document.createElement("span");
+    badge.className = "badge " + String(row.decision || "unknown");
+    badge.textContent = row.decision || "unknown";
+    item.appendChild(badge);
+    const when = String(row.created_at || "").slice(0, 19).replace("T", " ");
+    item.appendChild(document.createTextNode(
+      (row.tool_call || "call") + " · " + (row.agent_id || "") + " · " + when
+    ));
+    feed.appendChild(item);
+  });
+}
+
+function startLiveFeedPolling() {
+  if (liveFeedTimer) { return; }
+  async function pollOnce() {
+    if (isDemoMode()) { return; }
+    try {
+      const data = await getJSON("/api/live-feed?once=1");
+      renderLiveFeed(data);
+    } catch (err) { /* keep last painted rows */ }
+  }
+  pollOnce();
+  liveFeedTimer = window.setInterval(pollOnce, 3000);
+}
+
+function initLiveFeed() {
+  if (liveFeedSource || liveFeedTimer) { return; }
+  if (typeof EventSource === "undefined") {
+    startLiveFeedPolling();
+    return;
+  }
+  try {
+    const source = new EventSource("/api/live-feed");
+    liveFeedSource = source;
+    source.onmessage = (event) => {
+      try { renderLiveFeed(JSON.parse(event.data)); } catch (err) { /* skip bad frame */ }
+    };
+    source.onerror = () => {
+      try { source.close(); } catch (err) { /* ignore */ }
+      liveFeedSource = null;
+      startLiveFeedPolling();
+    };
+  } catch (err) {
+    startLiveFeedPolling();
   }
 }
 
@@ -2266,5 +2351,315 @@ document.addEventListener("DOMContentLoaded", () => {
   initSettingsModal();
   initConnectModal();
   refresh();
-  setInterval(loadFeed, 5000);
+  loadFeed();
+  initLiveFeed();
+});
+
+/* --- Runtime Live panel (twin-only, simulated; additive, self-contained) --- */
+const RUNTIME_API_KEY_STORAGE = "kryomshield_api_key";
+const RUNTIME_MAX_ROWS = 10;
+
+function runtimeStoredKey() {
+  try {
+    return localStorage.getItem(RUNTIME_API_KEY_STORAGE) || "";
+  } catch (err) {
+    return "";
+  }
+}
+
+function runtimeRememberKey(key) {
+  try {
+    if (key) {
+      localStorage.setItem(RUNTIME_API_KEY_STORAGE, key);
+    }
+  } catch (err) { /* storage unavailable: key stays in memory only */ }
+}
+
+async function runtimeFetch(path, options, retried) {
+  const init = Object.assign({ headers: {} }, options || {});
+  init.headers = Object.assign({}, init.headers);
+  const stored = runtimeStoredKey();
+  if (stored) {
+    init.headers["X-API-Key"] = stored;
+  }
+  const response = await fetch(path, init);
+  if (response.status === 401 && !retried) {
+    let key = "";
+    try {
+      key = window.prompt("KRYOMSHIELD_API_KEY for the runtime API:") || "";
+    } catch (err) {
+      key = "";
+    }
+    if (key) {
+      runtimeRememberKey(key);
+      return runtimeFetch(path, options, true);
+    }
+  }
+  return response;
+}
+
+async function runtimeReadJson(response) {
+  const text = await response.text();
+  try {
+    return { ok: response.ok, status: response.status, data: JSON.parse(text) };
+  } catch (err) {
+    return { ok: response.ok, status: response.status, data: { detail: text } };
+  }
+}
+
+function runtimeTwin() {
+  const node = document.getElementById("runtime-twin-id");
+  return node ? node.value.trim() : "";
+}
+
+function runtimeConsent() {
+  const node = document.getElementById("runtime-consent");
+  return node ? Boolean(node.checked) : false;
+}
+
+function runtimeSetStatus(message) {
+  setText("runtime-status", message || "");
+}
+
+function runtimeBadgeClass(verdict) {
+  if (verdict === "ALLOW") {
+    return "badge allow";
+  }
+  if (verdict === "REQUIRE_APPROVAL") {
+    return "badge require_approval";
+  }
+  return "badge block";
+}
+
+function runtimeAddRow(out) {
+  const tbody = document.getElementById("runtime-events-rows");
+  if (!tbody || !out) {
+    return;
+  }
+  const placeholder = tbody.querySelector("td.muted");
+  if (placeholder) {
+    tbody.textContent = "";
+  }
+  const verdict = String(out.verdict || "ERROR");
+  const row = document.createElement("tr");
+  if (verdict === "DENY" || verdict === "ERROR") {
+    row.style.color = "var(--red)";
+  } else if (verdict === "ALLOW") {
+    row.style.color = "var(--neon)";
+  }
+  const idCell = document.createElement("td");
+  idCell.className = "mono";
+  idCell.textContent = String(out.event_id || "-").slice(0, 8);
+  const toolCell = document.createElement("td");
+  const toolName = out.tool_name || (out.result && out.result.tool_name) || "-";
+  toolCell.textContent = String(toolName);
+  const verdictCell = document.createElement("td");
+  const badge = document.createElement("span");
+  badge.className = runtimeBadgeClass(verdict);
+  badge.textContent = verdict;
+  verdictCell.appendChild(badge);
+  if (verdict === "REQUIRE_APPROVAL" && out.event_id) {
+    const approve = document.createElement("button");
+    approve.type = "button";
+    approve.className = "btn-small";
+    approve.textContent = "Approve";
+    approve.setAttribute("data-event-id", String(out.event_id));
+    approve.addEventListener("click", () => {
+      runtimeApprove(String(out.event_id));
+    });
+    verdictCell.appendChild(document.createTextNode(" "));
+    verdictCell.appendChild(approve);
+  }
+  const reasonCell = document.createElement("td");
+  reasonCell.textContent = String(out.reason || "");
+  row.appendChild(idCell);
+  row.appendChild(toolCell);
+  row.appendChild(verdictCell);
+  row.appendChild(reasonCell);
+  tbody.insertBefore(row, tbody.firstChild);
+  while (tbody.rows.length > RUNTIME_MAX_ROWS) {
+    tbody.deleteRow(tbody.rows.length - 1);
+  }
+}
+
+async function runtimeRefreshMeta() {
+  const twin = runtimeTwin();
+  if (!twin) {
+    return;
+  }
+  try {
+    const statsRes = await runtimeFetch("/api/runtime/stats/" + encodeURIComponent(twin));
+    const stats = await runtimeReadJson(statsRes);
+    if (stats.ok) {
+      setText("runtime-kill-status", stats.data.kill_switch_active ? "KILLED" : "ACTIVE");
+    }
+    const manifestRes = await runtimeFetch(
+      "/api/runtime/manifest/" + encodeURIComponent(twin) + "?scan_id=runtime-panel"
+    );
+    const manifest = await runtimeReadJson(manifestRes);
+    if (manifest.ok) {
+      const cert = manifest.data.certificate || {};
+      setText("runtime-score", String(cert.score_out_of_1000) + "/" + String(cert.level));
+      setText("runtime-manifest-hash", String(manifest.data.manifest_hash || "--").slice(0, 12));
+    }
+  } catch (err) { /* panel stays on last known values */ }
+}
+
+async function runtimeCallTool() {
+  const twin = runtimeTwin();
+  const toolInput = document.getElementById("runtime-tool");
+  const argsInput = document.getElementById("runtime-args");
+  const sourceInput = document.getElementById("runtime-source");
+  let args = {};
+  try {
+    args = JSON.parse(argsInput ? argsInput.value : "{}") || {};
+  } catch (err) {
+    runtimeSetStatus("Args must be valid JSON.");
+    return;
+  }
+  if (!twin) {
+    runtimeSetStatus("Twin ID is required.");
+    return;
+  }
+  try {
+    const response = await runtimeFetch("/api/runtime/tool-call", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        twin_id: twin,
+        twin_consent: runtimeConsent(),
+        tool_name: toolInput ? toolInput.value : "",
+        args: args,
+        source_label: sourceInput ? sourceInput.value : "USER",
+      }),
+    });
+    const out = await runtimeReadJson(response);
+    if (!out.ok) {
+      runtimeSetStatus("HTTP " + out.status + ": " + String((out.data && out.data.detail) || "request failed"));
+      return;
+    }
+    runtimeAddRow(out.data);
+    runtimeSetStatus(out.data.verdict + (out.data.executed ? " (simulated)" : ""));
+    runtimeRefreshMeta();
+  } catch (err) {
+    runtimeSetStatus("Request failed: network error.");
+  }
+}
+
+async function runtimeApprove(eventId) {
+  const twin = runtimeTwin();
+  let approver = "";
+  let approvalId = "";
+  try {
+    approver = window.prompt("Approver name:") || "";
+    if (!approver) {
+      return;
+    }
+    approvalId = window.prompt("Approval ID:") || "";
+    if (!approvalId) {
+      return;
+    }
+  } catch (err) {
+    return;
+  }
+  try {
+    const response = await runtimeFetch("/api/runtime/approve", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        twin_id: twin,
+        twin_consent: runtimeConsent(),
+        pending_event_id: eventId,
+        approver: approver,
+        approval_id: approvalId,
+      }),
+    });
+    const out = await runtimeReadJson(response);
+    if (!out.ok) {
+      runtimeSetStatus("HTTP " + out.status + ": " + String((out.data && out.data.detail) || "request failed"));
+      return;
+    }
+    runtimeAddRow(out.data);
+    runtimeSetStatus("Approval: " + String(out.data.verdict));
+    runtimeRefreshMeta();
+  } catch (err) {
+    runtimeSetStatus("Request failed: network error.");
+  }
+}
+
+async function runtimeKill() {
+  const twin = runtimeTwin();
+  if (!twin) {
+    runtimeSetStatus("Twin ID is required.");
+    return;
+  }
+  try {
+    const response = await runtimeFetch("/api/runtime/kill", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ twin_id: twin, twin_consent: runtimeConsent(), reason: "dashboard kill-switch" }),
+    });
+    const out = await runtimeReadJson(response);
+    runtimeSetStatus(out.ok ? "Kill-switch engaged for " + twin + "." : "HTTP " + out.status);
+    runtimeRefreshMeta();
+  } catch (err) {
+    runtimeSetStatus("Request failed: network error.");
+  }
+}
+
+async function runtimeReset() {
+  const twin = runtimeTwin();
+  if (!twin) {
+    runtimeSetStatus("Twin ID is required.");
+    return;
+  }
+  try {
+    const response = await runtimeFetch("/api/runtime/reset", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ twin_id: twin, twin_consent: runtimeConsent(), admin_note: "dashboard reset" }),
+    });
+    const out = await runtimeReadJson(response);
+    runtimeSetStatus(out.ok ? "Twin " + twin + " reset to ACTIVE." : "HTTP " + out.status);
+    runtimeRefreshMeta();
+  } catch (err) {
+    runtimeSetStatus("Request failed: network error.");
+  }
+}
+
+function runtimeBoardReport() {
+  const twin = runtimeTwin();
+  if (!twin) {
+    runtimeSetStatus("Twin ID is required.");
+    return;
+  }
+  window.open("/api/runtime/board-report/" + encodeURIComponent(twin) + "/pdf?scan_id=runtime-panel", "_blank");
+}
+
+function initRuntimePanel() {
+  if (!document.getElementById("runtime-live-panel")) {
+    return;
+  }
+  const callBtn = document.getElementById("runtime-call-btn");
+  const killBtn = document.getElementById("runtime-kill-btn");
+  const resetBtn = document.getElementById("runtime-reset-btn");
+  const boardBtn = document.getElementById("runtime-board-btn");
+  if (callBtn) {
+    callBtn.addEventListener("click", runtimeCallTool);
+  }
+  if (killBtn) {
+    killBtn.addEventListener("click", runtimeKill);
+  }
+  if (resetBtn) {
+    resetBtn.addEventListener("click", runtimeReset);
+  }
+  if (boardBtn) {
+    boardBtn.addEventListener("click", runtimeBoardReport);
+  }
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  try {
+    initRuntimePanel();
+  } catch (err) { /* runtime panel is optional; never break the dashboard */ }
 });

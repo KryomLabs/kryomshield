@@ -285,6 +285,55 @@
       </div>
       <div class="resize-handle" data-resize-handle title="Drag to resize" aria-hidden="true"></div>
     </div>
+
+    <div class="card dashboard-card" id="runtime-live-panel" data-card-id="runtime-live-panel" data-default-span="12">
+      <div class="card-header drag-handle" data-drag-handle title="Drag to reorder">
+        <span class="card-icon" aria-hidden="true">R</span>
+        <h2>Runtime Live</h2>
+        <span class="badge simulated">[SIMULATED - DEMO]</span>
+        <span class="resize-hint">Drag header · Resize corner</span>
+        <button class="collapse-btn" type="button" aria-label="Collapse Runtime Live" aria-expanded="true">−</button>
+      </div>
+      <div class="card-body">
+        <div class="runtime-form">
+          <label>Twin ID
+            <input id="runtime-twin-id" class="input" type="text" autocomplete="off" value="demo-twin">
+          </label>
+          <label class="runtime-consent">Twin consent
+            <input id="runtime-consent" type="checkbox" checked>
+          </label>
+          <label>Tool name
+            <input id="runtime-tool" class="input" type="text" autocomplete="off" value="search">
+          </label>
+          <label>Args (JSON)
+            <input id="runtime-args" class="input mono" type="text" autocomplete="off" spellcheck="false" value='{"q":"hello"}'>
+          </label>
+          <label>Source label
+            <select id="runtime-source" class="input">
+              <option value="SYSTEM_TRUSTED">SYSTEM_TRUSTED</option>
+              <option value="USER" selected>USER</option>
+              <option value="TOOL_OUTPUT">TOOL_OUTPUT</option>
+              <option value="RAG_CHUNK">RAG_CHUNK</option>
+              <option value="MEMORY">MEMORY</option>
+            </select>
+          </label>
+        </div>
+        <div class="runtime-actions">
+          <button id="runtime-call-btn" type="button" class="btn btn-green">Call Tool</button>
+          <button id="runtime-kill-btn" type="button" class="btn btn-red">Kill-Switch</button>
+          <button id="runtime-reset-btn" type="button" class="btn btn-ghost">Reset</button>
+          <button id="runtime-board-btn" type="button" class="btn btn-ghost">Board Report</button>
+        </div>
+        <p class="status" id="runtime-status" role="status"></p>
+        <table id="runtime-events-table">
+          <thead><tr><th>Event</th><th>Tool</th><th>Verdict</th><th>Reason</th></tr></thead>
+          <tbody id="runtime-events-rows"><tr><td colspan="4" class="muted">No runtime calls yet.</td></tr></tbody>
+        </table>
+        <p class="caption">Kill-switch: <span id="runtime-kill-status">ACTIVE</span> · Score: <span id="runtime-score">--</span> · Manifest: <span id="runtime-manifest-hash" class="mono">--</span></p>
+        <p class="caption">Twin-only sandbox. Every execution is simulated; nothing touches production.</p>
+      </div>
+      <div class="resize-handle" data-resize-handle title="Drag to resize" aria-hidden="true"></div>
+    </div>
   </main>
 
   <div id="settings-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">

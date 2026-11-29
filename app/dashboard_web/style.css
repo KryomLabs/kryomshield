@@ -183,6 +183,9 @@ td { padding: 6px 8px; border-bottom: 1px solid #16213a; }
 .badge.block { background: #3a1420; color: var(--red); }
 .badge.allow { background: #0d2b1d; color: var(--neon); }
 .badge.require_approval { background: #33260a; color: var(--amber); }
+.badge.health-healthy { background: #0d2b1d; color: var(--neon); }
+.badge.health-down { background: #3a1420; color: var(--red); }
+.badge.health-idle { background: #1a2340; color: var(--muted); }
 
 .compliance-cards { display: flex; gap: 12px; }
 

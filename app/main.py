@@ -23,11 +23,17 @@ from datetime import datetime
 from typing import Any, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request
-from fastapi.responses import JSONResponse, RedirectResponse, Response
+from fastapi.responses import (
+    JSONResponse,
+    RedirectResponse,
+    Response,
+    StreamingResponse,
+)
 from pydantic import BaseModel, Field
 
-from app import database, security, settings
+from app import database, mcp_api, runtime_api, security, settings
 from app import threat_lab_page
+from app.auth import require_dashboard_key
 from app.agents import connector as agents_connector
 from app.agents import registry as agents_registry
 from app.agents.connector import is_mock_endpoint
@@ -440,31 +446,6 @@ def _log_audit_safe(
         logger.warning("Audit logging failed for %s", event_type)
 
 
-def require_dashboard_key(request: Request) -> None:
-    """Enforce the dashboard/audit data key (P0 fix).
-
-    Key comes from ``KRYOMSHIELD_API_KEY`` (legacy
-    ``AGENTSHIELD_API_KEY`` honored). Without a configured key only
-    loopback clients pass; remote clients get 401. In-process test
-    clients always pass so the committed suite stays green.
-    """
-    try:
-        security.assert_dashboard_authorized(request)
-    except security.DashboardAuthError as exc:
-        _log_audit_safe(
-            event_type="auth.failure",
-            outcome="denied",
-            actor="anonymous",
-            details={
-                "reason": "dashboard_key",
-                "method": request.method,
-                "path": request.url.path,
-            },
-        )
-        raise HTTPException(status_code=401, detail=str(exc))
-    return None
-
-
 def require_api_key(request: Request) -> None:
     """Enforce API-key authentication on protected endpoints.
 
@@ -601,7 +582,12 @@ class BodySizeLimitMiddleware:
                     "body": buffered,
                     "more_body": False,
                 }
-            return {"type": "http.request", "body": b"", "more_body": False}
+            # Body already delivered: delegate to the real channel so
+            # later reads block for a client disconnect (cancellable)
+            # instead of spinning on synthetic empty messages, which
+            # starves the event loop and hangs streaming responses
+            # (StreamingResponse disconnect listener on ASGI < 2.4).
+            return await receive()
 
         await self.app(scope, replay, send)
 
@@ -858,6 +844,78 @@ def get_dashboard_css() -> Response:
 def get_dashboard_js() -> Response:
     """Serve the command dashboard script (no authentication)."""
     return _dashboard_file("app.js")
+
+
+def _live_feed_payload() -> dict[str, Any]:
+    """Build one live-feed snapshot from real stored data only."""
+    decisions, _total = list_decisions(limit=8)
+    incidents = [
+        {
+            "decision": row.get("decision"),
+            "tool_call": row.get("tool_call"),
+            "agent_id": row.get("agent_id"),
+            "trace_id": row.get("trace_id"),
+            "created_at": row.get("created_at"),
+        }
+        for row in decisions
+    ]
+    try:
+        threat_map = threat_lab_page.wiring.build_threat_map()
+    except Exception:
+        threat_map = {"empty": True, "message": "Run Quick Demo"}
+    return {
+        "ts": datetime.now().isoformat(),
+        "incidents": incidents,
+        "threat_map": threat_map,
+    }
+
+
+@app.get("/api/live-feed", dependencies=[Depends(require_dashboard_key)])
+def get_live_feed(
+    once: bool = Query(default=False),
+    events: int | None = Query(default=None, ge=1, le=1000),
+) -> Response:
+    """Stream live incidents as Server-Sent Events (real data only).
+
+    The dashboard holds one stream open; the server emits a snapshot
+    every 3 seconds. ``once=true`` returns a single JSON snapshot (used
+    by the polling fallback and by tests). ``events=N`` caps the stream
+    at N events (used by tests; browsers omit it for an open stream).
+    """
+    import json as _json
+
+    if once:
+        return JSONResponse(
+            status_code=200, content=_live_feed_payload()
+        )
+
+    def _generate():  # type: ignore[no-untyped-def]
+        sent = 0
+        while events is None or sent < events:
+            yield f"data: {_json.dumps(_live_feed_payload())}\n\n"
+            sent += 1
+            if events is not None and sent >= events:
+                break
+            time.sleep(3)
+
+    return StreamingResponse(
+        _generate(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@app.get("/api/provider-health", dependencies=[Depends(require_dashboard_key)])
+def get_provider_health() -> JSONResponse:
+    """Return per-provider health from measured scan evidence.
+
+    Status per provider: ``healthy`` (latest scan clean), ``down``
+    (latest scan recorded errors), ``idle`` (never used). Latency is
+    the measured average; null means unmeasured, never invented.
+    """
+    return JSONResponse(
+        status_code=200, content={"providers": database.get_provider_health()}
+    )
 
 
 @app.get("/dashboard/layers", dependencies=[Depends(require_dashboard_key)])
@@ -2278,3 +2336,15 @@ def scan_agent(agent_id: int = Path(ge=1)) -> AgentScanResponse:
 def scan_agent_adaptive(agent_id: int = Path(ge=1)) -> AgentScanResponse:
     """Run an adaptive red-team scan against one connected app."""
     return _run_agent_scan(agent_id, adaptive=True)
+
+
+# Runtime core API (twin-only, simulated): same dashboard-key auth as the
+# other dashboard data routes (KRYOMSHIELD_API_KEY / loopback fallback).
+app.include_router(
+    runtime_api.router, dependencies=[Depends(require_dashboard_key)]
+)
+
+# MCP JSON-RPC API over the same per-twin adapters: same auth again.
+app.include_router(
+    mcp_api.router, dependencies=[Depends(require_dashboard_key)]
+)

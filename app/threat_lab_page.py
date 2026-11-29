@@ -35,7 +35,11 @@ from pydantic import BaseModel
 from app import security, threat_lab_wiring as wiring
 
 from agentshield.threat_lab import audit_runner
-from agentshield.threat_lab.audit_runner import AuditConfig, FullAuditRunner
+from agentshield.threat_lab.audit_runner import (
+    AuditConfig,
+    CancelledAudit,
+    FullAuditRunner,
+)
 from agentshield.threat_lab.impact import ComplianceMapper, ImpactConfig
 from agentshield.threat_lab.registry import load_full as load_expanded_registry
 from agentshield.threat_lab.registry import load_full_registry
@@ -362,6 +366,11 @@ def _render_form() -> str:
         <button id="tl-expanded" type="button">Full Audit Expanded (500+ playbooks)</button>
       </div>
       <p id="tl-status" class="status" aria-live="polite"></p>
+      <div class="tl-progress-row">
+        <progress id="tl-progress" max="100" value="0"></progress>
+        <span id="tl-progress-label" class="caption"></span>
+        <button id="tl-cancel" type="button" class="ghost" style="display:none">Cancel</button>
+      </div>
       <p class="caption">Quick Demo finishes in seconds. Full Audit runs all 73 playbooks and takes a few minutes. Full Audit Expanded runs the 500+ arsenal and takes longer.</p>
     </section>
 """
@@ -598,14 +607,52 @@ async function tlPoll(jobId, total) {
     }
     if (data.state === 'done') {
       status.textContent = 'Done: ' + total + '/' + total + ' playbooks.';
+      tlProgress(total, total, null);
+      tlToggleCancel(null);
       window.location.href = '/dashboard/threat-lab?job=' + jobId;
       return;
     }
     if (data.state === 'error') {
       status.textContent = 'Audit failed: ' + (data.error || 'unknown error');
+      tlToggleCancel(null);
       return;
     }
-    status.textContent = 'Running… ' + (data.done || 0) + '/' + total + ' playbooks.';
+    if (data.state === 'cancelled') {
+      status.textContent = 'Audit cancelled after ' + (data.done || 0) + '/' + total + ' playbooks.';
+      tlToggleCancel(null);
+      return;
+    }
+    status.textContent = 'Running ' + (data.done || 0) + ' / ' + total
+      + (data.eta_seconds != null ? ' · ~' + data.eta_seconds + 's left' : '');
+    tlProgress(data.done || 0, total, data.eta_seconds);
+  }
+}
+function tlProgress(done, total, eta) {
+  const bar = document.getElementById('tl-progress');
+  const label = document.getElementById('tl-progress-label');
+  if (!bar) { return; }
+  bar.max = total;
+  bar.value = done;
+  if (label) {
+    label.textContent = 'Running ' + done + ' / ' + total
+      + (eta != null ? ' · ~' + eta + 's left' : '');
+  }
+}
+function tlToggleCancel(jobId) {
+  const btn = document.getElementById('tl-cancel');
+  if (!btn) { return; }
+  if (jobId) {
+    btn.style.display = '';
+    btn.onclick = async () => {
+      btn.disabled = true;
+      try {
+        await fetch('/dashboard/threat-lab/api/jobs/' + jobId, {method: 'DELETE'});
+      } catch (err) { /* poll loop reports the outcome */ }
+      btn.disabled = false;
+    };
+  } else {
+    btn.style.display = 'none';
+    btn.onclick = null;
   }
 }
 async function tlRun(mode) {
@@ -641,7 +688,9 @@ async function tlRun(mode) {
     status.textContent = 'Request failed: ' + err.message;
     return;
   }
-  status.textContent = 'Running… 0/' + data.total + ' playbooks.';
+  status.textContent = 'Running 0 / ' + data.total + ' playbooks.';
+  tlProgress(0, data.total, null);
+  tlToggleCancel(data.job_id);
   tlPoll(data.job_id, data.total);
 }
 document.getElementById('tl-quick').addEventListener('click', () => tlRun('quick'));
@@ -713,13 +762,34 @@ def _get_job(job_id: str) -> dict[str, Any] | None:
 
 def _run_job(job_id: str, config: AuditConfig) -> None:
     """Execute the audit for a job (runs as a background task)."""
+    import time as _time
+
     with _JOBS_LOCK:
         job = _JOBS.get(job_id)
         if job is None:
             return
         job["state"] = "running"
+        job["started_at"] = _time.time()
+
+    def _on_progress(done: int, total: int) -> None:
+        with _JOBS_LOCK:
+            current = _JOBS.get(job_id)
+            if current is None:
+                raise CancelledAudit(f"job {job_id} vanished")
+            if current.get("cancel_requested"):
+                raise CancelledAudit(f"job {job_id} cancelled by user")
+            current["done"] = done
+            current["total"] = total
+
     try:
-        audit = FullAuditRunner().run_audit(config)
+        audit = FullAuditRunner().run_audit(config, on_progress=_on_progress)
+    except CancelledAudit:
+        logger.info("Threat Lab job %s cancelled.", job_id)
+        with _JOBS_LOCK:
+            job = _JOBS.get(job_id)
+            if job is not None:
+                job["state"] = "cancelled"
+        return
     except Exception as exc:
         logger.warning("Threat Lab job %s failed: %s", job_id, exc)
         with _JOBS_LOCK:
@@ -801,6 +871,8 @@ async def post_threat_lab_run(
             "state": "queued",
             "error": "",
             "audit": None,
+            "started_at": None,
+            "cancel_requested": False,
         }
     background_tasks.add_task(_run_job, job_id, config)
     logger.info("Threat Lab job %s started (%s, %d playbooks).", job_id, mode, total)
@@ -811,20 +883,53 @@ async def post_threat_lab_run(
 
 
 async def get_threat_lab_job(job_id: str) -> JSONResponse:
-    """Return the job status (running state + playbook counts)."""
+    """Return the job status (running state + counts + ETA seconds)."""
+    import time as _time
+
     job = _get_job(job_id)
     if job is None:
         return JSONResponse(status_code=404, content={"detail": "Unknown job."})
+    eta: float | None = None
+    started = job.get("started_at")
+    done = int(job.get("done") or 0)
+    total = int(job.get("total") or 0)
+    if job["state"] == "running" and started and done > 0 and total > 0:
+        elapsed = max(_time.time() - float(started), 0.001)
+        eta = round(elapsed / done * max(total - done, 0), 1)
     return JSONResponse(
         status_code=200,
         content={
             "job_id": job_id,
             "state": job["state"],
             "mode": job["mode"],
-            "total": job["total"],
-            "done": job["done"],
+            "total": total,
+            "done": done,
             "error": job["error"],
+            "eta_seconds": eta,
         },
+    )
+
+
+async def cancel_threat_lab_job(job_id: str) -> JSONResponse:
+    """Request cancellation of a queued/running job (idempotent flag)."""
+    with _JOBS_LOCK:
+        job = _JOBS.get(job_id)
+        if job is None:
+            return JSONResponse(
+                status_code=404, content={"detail": "Unknown job."}
+            )
+        if job["state"] in ("done", "error", "cancelled"):
+            return JSONResponse(
+                status_code=409,
+                content={
+                    "detail": f"Job already {job['state']}.",
+                    "state": job["state"],
+                },
+            )
+        job["cancel_requested"] = True
+    return JSONResponse(
+        status_code=200,
+        content={"job_id": job_id, "state": "cancelling"},
     )
 
 
@@ -886,22 +991,24 @@ async def download_threat_lab_file(request: Request, job_id: str) -> Response:
 
 
 def register_routes(app: Any) -> None:
-    """Register Threat Lab routes (idempotent; skips existing paths).
+    """Register Threat Lab routes (idempotent; skips method+path pairs).
 
     Uses direct ``app.get``/``app.post`` calls to match main.py style
     (no APIRouter anywhere in the codebase).
     """
-    existing: set[str] = set()
+    existing: set[tuple[str, str]] = set()
     for route in getattr(app, "routes", []):
         path = getattr(route, "path", None)
         if path:
-            existing.add(path)
+            methods = getattr(route, "methods", None) or {""}
+            for registered in methods:
+                existing.add((str(registered).upper(), path))
 
     def _add(method: str, path: str, func: Any, **kwargs: Any) -> None:
-        if path in existing:
+        if (method.upper(), path) in existing:
             return
         getattr(app, method)(path, **kwargs)(func)
-        existing.add(path)
+        existing.add((method.upper(), path))
 
     _add("get", "/dashboard/threat-lab", get_threat_lab_page)
     _add("get", "/threat-lab", get_threat_lab_page)
@@ -927,6 +1034,12 @@ def register_routes(app: Any) -> None:
         "get",
         "/dashboard/threat-lab/api/jobs/{job_id}",
         get_threat_lab_job,
+        dependencies=[Depends(require_dashboard_key)],
+    )
+    _add(
+        "delete",
+        "/dashboard/threat-lab/api/jobs/{job_id}",
+        cancel_threat_lab_job,
         dependencies=[Depends(require_dashboard_key)],
     )
     _add(

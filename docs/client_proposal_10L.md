@@ -17,18 +17,26 @@ the gaps first costs a fraction of that.
   poisoning, tool/MCP abuse, multi-agent chains, trust exploits).
 - All attacks run on a **Twin** — a test copy you share — **not on
   production**. The runner refuses any non-twin target by design.
+- Gate every tool call live with **Runtime Core**: PolicyGate verdicts
+  (ALLOW / DENY / REQUIRE_APPROVAL), taint + provenance tracing, and
+  a kill-switch — all simulated against the twin.
 - Re-test every FAIL after your team applies the Fix Kit.
 
 ## Deliverables (Startup - 10L)
 
 1. **Rs Impact Report** — worst attacks with rupee loss math from your
-   inputs (avg refund, daily volume, downtime cost).
+   inputs (avg refund, daily volume, downtime cost), plus a per-fail
+   exploit trace.
 2. **Signed Certificate** — score out of 1000 + level, with sha256
    signature hash you can verify. Self-issued; verify via hash.
 3. **Fix Kit** — per-fail prompt patch, guardrail rule, tool permission
    fix, plus memory/RAG cleanup pointers.
 4. **1 Re-test** — before FAIL → after PASS proof on the hardened twin.
 5. **Report files** — `audit_report.json` + `.md` + `.html` (offline).
+6. **Evidence manifest ZIP + board report PDF** — tamper-evident
+   Evidence manifest with verdict counts, chain verification, denial
+   traces, and score/1000; the air-gapped ZIP verifies offline via
+   `verify.py`.
 
 ## Timeline (3 Days)
 
@@ -36,6 +44,8 @@ the gaps first costs a fraction of that.
   inputs, we validate with the 5-playbook Quick Demo.
 - **Day 2** — Full 73-playbook audit + Rs report + Fix Kit + certificate.
 - **Day 3** — Fix review call + 1 re-test + final signed certificate.
+- Full evidence pack (manifest ZIP + board report PDF) ships within
+  2 weeks of twin access.
 
 ## Pricing (Upgrade Table)
 
@@ -62,6 +72,6 @@ badge. Full tier detail: `agentshield/threat_lab/pricing_tiers.json`.
 ## Next Step
 
 1. Sign the one-page consent form (names the twin + test window).
-2. Share twin access: twin config JSON + impact inputs (see
-   `docs/audit_checklist.md`).
+2. Share twin access: twin config JSON + impact inputs + allowlist of
+   in-scope tools (see `docs/audit_checklist.md`).
 3. We run Day 1 validation within 24 hours of receiving access.
