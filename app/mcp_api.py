@@ -26,10 +26,11 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from app import runtime_api
+from app.auth import require_dashboard_key
 from agentshield.threat_lab.adapters.mcp_proxy import MCPProxy
 from agentshield.threat_lab.adapters.tool_proxy import ToolProxy, ToolSpec
 from agentshield.threat_lab.runtime.event import RuntimeEvent, SourceLabel
@@ -177,7 +178,9 @@ class RegisterToolRequest(BaseModel):
     tool: dict[str, Any] = Field(default_factory=dict)
 
 
-@router.post("/register")
+@router.post(
+    "/register", dependencies=[Depends(require_dashboard_key)]
+)
 def post_register(body: RegisterToolRequest) -> dict[str, Any]:
     """Register one simulated tool for a twin (func is always None)."""
     mcp = get_or_create_mcp_proxy(body.twin_id, body.twin_consent)
@@ -199,7 +202,7 @@ def post_register(body: RegisterToolRequest) -> dict[str, Any]:
     return {"registered": spec.name, "twin_id": twin}
 
 
-@router.post("")
+@router.post("", dependencies=[Depends(require_dashboard_key)])
 def post_jsonrpc(
     body: dict[str, Any], request: Request
 ) -> dict[str, Any]:
@@ -236,7 +239,9 @@ def post_jsonrpc(
     return response
 
 
-@router.get("/tools/{twin_id}")
+@router.get(
+    "/tools/{twin_id}", dependencies=[Depends(require_dashboard_key)]
+)
 def get_tools(
     twin_id: str, twin_consent: bool = Query(default=False)
 ) -> dict[str, Any]:
