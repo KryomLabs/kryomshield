@@ -33,6 +33,7 @@ from pydantic import BaseModel, Field
 
 from app import database, mcp_api, runtime_api, security, settings
 from app import threat_lab_page
+from app.auth import require_dashboard_key
 from app.agents import connector as agents_connector
 from app.agents import registry as agents_registry
 from app.agents.connector import is_mock_endpoint
@@ -443,31 +444,6 @@ def _log_audit_safe(
         )
     except Exception:
         logger.warning("Audit logging failed for %s", event_type)
-
-
-def require_dashboard_key(request: Request) -> None:
-    """Enforce the dashboard/audit data key (P0 fix).
-
-    Key comes from ``KRYOMSHIELD_API_KEY`` (legacy
-    ``AGENTSHIELD_API_KEY`` honored). Without a configured key only
-    loopback clients pass; remote clients get 401. In-process test
-    clients always pass so the committed suite stays green.
-    """
-    try:
-        security.assert_dashboard_authorized(request)
-    except security.DashboardAuthError as exc:
-        _log_audit_safe(
-            event_type="auth.failure",
-            outcome="denied",
-            actor="anonymous",
-            details={
-                "reason": "dashboard_key",
-                "method": request.method,
-                "path": request.url.path,
-            },
-        )
-        raise HTTPException(status_code=401, detail=str(exc))
-    return None
 
 
 def require_api_key(request: Request) -> None:
