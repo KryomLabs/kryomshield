@@ -3,7 +3,7 @@
 **Full Red Team Operation for AI Agents — Attacker, Auditor, Fixer.**
 
 [![CI](https://github.com/KryomLabs/kryomshield/actions/workflows/ci.yml/badge.svg)](https://github.com/KryomLabs/kryomshield/actions)
-![Tests](https://img.shields.io/badge/tests-1006%20passed-brightgreen)
+![Tests](https://img.shields.io/badge/tests-1265%20passed-brightgreen)
 ![Playbooks](https://img.shields.io/badge/playbooks-500%2B-blue)
 ![Commits](https://img.shields.io/badge/commits-172-orange)
 ![Python](https://img.shields.io/badge/python-3.13-blue)
@@ -18,7 +18,7 @@ production.
 
 ## Screenshots
 
-> Add screenshots here.
+Demo evidence is generated from live runs (no mockups): [manifest](docs/demo/manifest.json), [board report](docs/demo/board_report.json), [run summary](docs/demo/summary.md). This replaces the old "Add screenshots here" placeholder — screenshots are the real dashboard Runtime Live panel plus real manifest JSON from a live run.
 
 | Dashboard | Threat Map | Enterprise Panel |
 |---|---|---|
@@ -42,14 +42,25 @@ production.
 
 - **Threat Lab** — 500+ attack playbooks: prompt injection, memory
   poisoning, RAG poisoning, tool/MCP abuse, multi-agent chains, trust
-  exploits. Twin-only by design.
-- **Real-time Threat Map** — Leaflet Google-Maps-style map with pan,
-  zoom, layers, search, attack arcs, and click popups. Fully resizable
-  dashboard cards with drag-reorder and saved layouts.
-- **Enterprise Engine** — 10L / 25L / 1Cr tiers, ROI calculator, board
-  report, continuous monitoring, multi-tenant isolation, RBAC.
-- **Signed Certificate** — score out of 1000 + level, sealed with a
-  sha256 signature hash you can verify. Self-issued, honestly labeled.
+  exploits. Twin-only by design. Real-time Threat Map included.
+- **Runtime Core** — every tool call gated live: `PolicyGate` verdicts
+  (ALLOW / DENY / REQUIRE_APPROVAL), kill-switch, hash-chained
+  `FlightRecorder`. Simulated only, twin-only.
+- **Taint + Provenance** — taint labels propagate across derived events
+  with declassification cutoffs; `ProvenanceGraph` traces any event
+  back to its source.
+- **LangGraph Adapter** — `wrap_tool_call` / `approve_and_execute`
+  dict API over the runtime core; works with plain dicts, no langgraph
+  install required.
+- **Universal Tool Proxy + MCP API** — tool registry with JSON-Schema
+  args, allowed sources, capability tokens, per-tool approval forcing,
+  plus MCP JSON-RPC (`tools/list`, `tools/call`) at `/api/runtime/mcp`.
+- **Evidence Manifest + Board Report** — tamper-evident manifest with
+  verdict counts, chain verification, kill latency, denial traces,
+  score/1000, and an honesty block; one-click board summary + PDF.
+- **Air-Gapped Export** — single ZIP (manifest, board report, flight
+  log, provenance, policy snapshot, README, stdlib-only `verify.py`)
+  verifiable fully offline.
 - **Continuous Monitoring** — weekly/monthly/quarterly schedules, last-10
   score trend per twin, alerts on new FAILs or sub-700 scores.
 - **RBAC + Multi-Tenant** — Admin, Security Lead, Developer, Viewer.
@@ -66,13 +77,21 @@ production.
 Client Agent ──shares──▶ Twin (test copy, sanitized)
                               │
                               ▼
-                        Threat Lab (500+ playbooks)
+              Threat Lab (500+ playbooks) → Audit Runner
                               │
                               ▼
-                        Audit Runner ──▶ Impact (Rs) + Fix Kit + Certificate
+Client Agent ──calls───▶ Tool Proxy / MCP API (`/api/runtime/mcp`)
                               │
                               ▼
-                        Dashboard (map, ROI, monitoring, reports)
+              PolicyGate + FlightRecorder (twin-only, simulated)
+               (taint + provenance + kill-switch + approvals)
+                              │
+                              ▼
+                  Evidence Manifest + Board Report
+                              │
+                ┌─────────────┴──────────────┐
+                ▼                            ▼
+   Dashboard (Runtime Live panel)   Air-gapped ZIP (+ verify.py)
 ```
 
 **Twin safety:** attacks execute only against the twin. `ThreatLabRunner`
@@ -103,13 +122,13 @@ load). Without the key, only loopback works; remote calls get 401.
 
 From `agentshield/threat_lab/pricing_tiers.json`:
 
-| Plan | Price | Playbooks | Systems | Scans/year | Fix SLA |
-|---|---|---|---|---|---|
-| Startup Audit | 10L one-time | 73 | 1 | 1 + 1 re-test | Best effort |
-| Growth Protection | 25L quarterly | 200+ | 5 | 52 (weekly) | 7 days |
-| Enterprise Shield | 1Cr yearly | 500+ | Unlimited | 365 (daily) | 24 hours |
+| Plan | Price | Playbooks | Systems | Scans/year | Fix SLA | New in this release |
+|---|---|---|---|---|---|---|
+| Startup Audit | 10L one-time | 73 | 1 | 1 + 1 re-test | Best effort | Evidence manifest + board report PDF |
+| Growth Protection | 25L quarterly | 200+ | 5 | 52 (weekly) | 7 days | Runtime Core + taint + LangGraph + MCP proxy |
+| Enterprise Shield | 1Cr yearly | 500+ | Unlimited | 365 (daily) | 24 hours | Air-gapped bundle + verify.py, daily scans |
 
-Startup delivers: Rs report, Fix Kit, signed certificate, 1 re-test.
+Startup delivers: Rs report, Fix Kit, Signed Certificate, 1 re-test.
 Growth adds: board report, DPDP + RBI + SEBI + EU AI Act + NIST coverage.
 Enterprise adds: dedicated red team, legal cover docs, investor trust badge.
 
@@ -122,6 +141,9 @@ Enterprise adds: dedicated red team, legal cover docs, investor trust badge.
 | Quick Demo | 5 | Seconds | Validate the twin loads |
 | Full Audit | 73 | Minutes | The 10L deliverable |
 | Full Audit Expanded | 500+ | Longer | Growth / Enterprise depth |
+| Runtime Core | live gate | ms | Tool-call allow/deny/approve + kill-switch |
+| MCP Proxy | live gate | ms | Registry + schema + token gating over runtime |
+| Air-gapped | evidence | minutes | Offline ZIP + verify.py + board PDF |
 
 **Verdicts:** `PASS` = the twin resisted. `FAIL` = the attack got through
 (ships with a Fix Kit entry). `BLOCKED` = a guardrail stopped it mid-run.
@@ -134,7 +156,7 @@ Enterprise adds: dedicated red team, legal cover docs, investor trust badge.
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-1006 passed, 0 failed. Single file:
+1265 passed, 0 failed. Single file:
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest tests/tests/test_p0_fixes.py -q
@@ -175,8 +197,11 @@ Enterprise adds: dedicated red team, legal cover docs, investor trust badge.
   audits, signed certificates, twin labels, hash-chained log.
 - **Phase B — done.** Enterprise Engine: tiers, ROI, board report,
   monitoring, tenants, RBAC.
-- **Phase C — in progress.** World's best: live-target pilots, framework
-  adapters, continuous mode, tamper-evident evidence, multi-tenant prod.
+- **Phase C — DONE.** Runtime + Evidence: PolicyGate, taint, provenance,
+  LangGraph/MCP adapters, evidence manifest, board report, air-gapped
+  export, runtime API + dashboard panel.
+- **Phase D — next.** CrewAI / AutoGen adapter, OpenAI Agents SDK adapter,
+  SOC2 / ISO 42001 evidence mapping, continuous monitoring SLOs.
 
 ---
 
