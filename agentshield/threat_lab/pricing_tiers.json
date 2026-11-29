@@ -19,6 +19,13 @@
         "Fix Kit",
         "Signed certificate",
         "1 re-test"
+      ],
+      "features": [
+        "Twin audit 73 playbooks",
+        "Fix Kit",
+        "Signed certificate",
+        "1 re-test",
+        "Evidence manifest + board report PDF"
       ]
     },
     {
@@ -37,6 +44,14 @@
         "Fix SLA 7 days",
         "Compliance coverage: DPDP + RBI + SEBI + EU AI Act + NIST",
         "Board report"
+      ],
+      "features": [
+        "All Startup",
+        "Runtime Core + Taint + Provenance",
+        "LangGraph adapter",
+        "MCP Tool Proxy",
+        "Weekly scans",
+        "DPDP + RBI + SEBI + EU AI Act + NIST mapping"
       ]
     },
     {
@@ -54,6 +69,14 @@
         "500+ playbooks, unlimited agent systems",
         "24x7 monitoring with daily scans",
         "Fix SLA 24 hours",
+        "Dedicated red team",
+        "Legal cover docs",
+        "Investor trust badge"
+      ],
+      "features": [
+        "All Growth",
+        "Air-gapped bundle + verify.py",
+        "Daily scans",
         "Dedicated red team",
         "Legal cover docs",
         "Investor trust badge"
