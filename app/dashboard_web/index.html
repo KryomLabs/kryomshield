@@ -134,6 +134,25 @@
       <div class="resize-handle" data-resize-handle title="Drag to resize" aria-hidden="true"></div>
     </div>
 
+    <div class="card dashboard-card" id="monitor-panel" data-card-id="monitor-panel" data-default-span="12">
+      <div class="card-header drag-handle" data-drag-handle title="Drag to reorder">
+        <span class="card-icon" aria-hidden="true"></span>
+        <h2>Continuous Monitor</h2>
+        <span class="badge simulated hidden" id="monitor-sample-badge">Sample</span>
+        <span class="resize-hint">Resize</span>
+        <button class="collapse-btn" type="button" aria-label="Collapse Continuous Monitor" aria-expanded="true">−</button>
+      </div>
+      <div class="card-body">
+        <div class="monitor-row"><button id="monitor-toggle" type="button" class="btn btn-green">Turn ON</button><span id="monitor-state" class="muted">Monitor is OFF</span><span id="monitor-upgrade" class="badge upgrade hidden">Upgrade to Enterprise</span></div>
+        <div class="monitor-grid">
+          <div class="monitor-stat"><span>Last check</span><strong id="monitor-last">Never measured</strong></div>
+          <div class="monitor-stat"><span>Next check in</span><strong id="monitor-next">Monitor is OFF</strong></div>
+          <div class="monitor-stat"><span>Agents watched</span><strong id="monitor-agents">0</strong></div>
+          <div class="monitor-stat"><span>New issues</span><strong id="monitor-issues">0</strong></div>
+        </div>
+      </div>
+      <div class="resize-handle" data-resize-handle title="Drag to resize" aria-hidden="true"></div>
+    </div>
     <div class="card dashboard-card" id="layers-panel" data-card-id="layers-panel" data-default-span="3">
       <div class="card-header drag-handle" data-drag-handle title="Drag to reorder">
         <span class="card-icon" aria-hidden="true">7</span>
@@ -289,6 +308,7 @@
           </div>
           <p class="tier-price" id="enterprise-price">Rs 10 L · one-time</p>
           <ul class="tier-deliverables" id="enterprise-deliverables"></ul>
+          <ul class="tier-features" id="enterprise-features"></ul>
         </div>
         <div class="enterprise-block">
           <h3>ROI Calculator</h3>

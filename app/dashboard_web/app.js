@@ -482,6 +482,7 @@ function pairLayersStrip() {
   if (kpiEnd && layers) {
     kpiEnd.after(layers);
   }
+  pairMonitorStrip();
 }
 function initLayersPopover() {
   const list = document.getElementById("layers-list");
@@ -824,7 +825,7 @@ function initTileMap() {
 let feedDemoMode = false;
 function syncSampleBadges() {
   const on = isDemoMode();
-  ["map-sample-badge", "feed-sample-badge", "hero-sample-badge", "kpi-scans-sample", "kpi-threats-sample", "kpi-risk-sample", "kpi-uptime-sample"].forEach((id) => {
+  ["map-sample-badge", "feed-sample-badge", "hero-sample-badge", "kpi-scans-sample", "kpi-threats-sample", "kpi-risk-sample", "kpi-uptime-sample", "monitor-sample-badge"].forEach((id) => {
     const badge = document.getElementById(id);
     if (badge) { badge.classList.toggle("hidden", !on); }
   });
@@ -837,7 +838,7 @@ function setFeedMode(demoOn) {
   if (liveBtn) { liveBtn.classList.toggle("active", !feedDemoMode); }
   if (demoBtn) { demoBtn.classList.toggle("active", feedDemoMode); }
   if (feedDemoMode) { startLiveThreatSimulation(); renderDemoTenantMonitor(); }
-  else { stopLiveThreatSimulation(); loadMonitorTable(); }
+  else { stopLiveThreatSimulation(); loadMonitorTable(); } applyMonitorLock();
 }
 /* Demo Mode preset: sample tenant so client demos never show empty data. */
 const DEMO_TENANT = {
@@ -2807,7 +2808,7 @@ function setEnterpriseTier(tierId) {
       list.appendChild(li);
     });
   }
-  calcROI();
+  calcROI(); renderTierFeatures(tierId);
 }
 
 function calcROI() {
@@ -2897,15 +2898,173 @@ function initEnterprisePanel() {
   setEnterpriseTier("startup");
 }
 
+function pairMonitorStrip() {
+  const kpiEnd = document.getElementById("kpi-uptime-panel");
+  const monitorPanel = document.getElementById("monitor-panel");
+  const layers = document.getElementById("layers-panel");
+  if (kpiEnd && monitorPanel) {
+    kpiEnd.after(monitorPanel);
+  }
+  if (monitorPanel && layers) {
+    monitorPanel.after(layers);
+  }
+}
+function renderMonitorCountdown() {
+  const data = window.__monitorStatus;
+  if (!data) {
+    setText("monitor-next", "Monitor unavailable");
+    return;
+  }
+  if (!data.enabled) {
+    setText("monitor-next", "Monitor is OFF");
+    return;
+  }
+  if (!data.next_check) {
+    setText("monitor-next", "Pending first check");
+    return;
+  }
+  const seconds = Math.max(0, Math.floor(data.next_check - Date.now() / 1000));
+  if (seconds <= 0) {
+    setText("monitor-next", "due");
+    return;
+  }
+  if (seconds < 3600) {
+    setText("monitor-next", "in " + Math.ceil(seconds / 60) + "m");
+    return;
+  }
+  setText("monitor-next", "in " + Math.floor(seconds / 3600) + "h " + Math.floor((seconds % 3600) / 60) + "m");
+}
+function renderMonitor() {
+  const data = window.__monitorStatus;
+  const on = Boolean(data && data.enabled);
+  const toggle = document.getElementById("monitor-toggle");
+  if (toggle) {
+    toggle.textContent = on ? "Turn OFF" : "Turn ON";
+    toggle.className = "btn " + (on ? "btn-ghost" : "btn-green");
+  }
+  if (!data) {
+    setText("monitor-state", "Monitor unavailable");
+  } else if (on) {
+    setText("monitor-state", "Monitor is ON");
+  } else {
+    setText("monitor-state", "Monitor is OFF. Turn ON to watch 24x7");
+  }
+  if (data && data.last_check) {
+    setText("monitor-last", String(data.last_check).slice(0, 16).replace("T", " "));
+  } else {
+    setText("monitor-last", "Never measured");
+  }
+  renderMonitorCountdown();
+  setText("monitor-agents", String((data && data.agents_watched) || 0));
+  const issues = data ? Number(data.new_issues || 0) : 0;
+  setText("monitor-issues", String(issues));
+  const issuesEl = document.getElementById("monitor-issues");
+  if (issuesEl) {
+    issuesEl.className = issues > 0 ? "val-fail" : "val-safe";
+  }
+}
+function applyMonitorLock() {
+  const tiers = window.__tierConfig;
+  const flags = tiers && tiers.features ? tiers.features.continuous_monitor : null;
+  const allowedByTier = Boolean(flags && flags.tiers && tiers && flags.tiers[tiers.current] === true);
+  const allowed = isDemoMode() || allowedByTier;
+  const toggle = document.getElementById("monitor-toggle");
+  const badge = document.getElementById("monitor-upgrade");
+  if (toggle) {
+    toggle.disabled = !allowed;
+    toggle.title = allowed ? "" : "Enterprise feature - switch tier or enable Sample mode";
+  }
+  if (badge) {
+    badge.classList.toggle("hidden", allowed);
+  }
+}
+async function loadMonitor() {
+  try {
+    window.__monitorStatus = await getJSON("/api/monitor/status");
+  } catch (err) {
+    window.__monitorStatus = null;
+  }
+  renderMonitor();
+  applyMonitorLock();
+}
+function initMonitor() {
+  const toggle = document.getElementById("monitor-toggle");
+  if (toggle) {
+    toggle.addEventListener("click", async () => {
+      if (toggle.disabled) {
+        return;
+      }
+      const data = window.__monitorStatus;
+      const path = data && data.enabled ? "/api/monitor/stop" : "/api/monitor/start";
+      try {
+        const res = await fetch(path, { method: "POST" });
+        if (res.ok) {
+          window.__monitorStatus = await res.json();
+        }
+      } catch (err) {
+        window.__monitorStatus = null;
+      }
+      renderMonitor();
+      applyMonitorLock();
+    });
+  }
+  setInterval(renderMonitorCountdown, 60000);
+}
+async function loadTierConfig() {
+  try {
+    const data = await getJSON("/api/tiers");
+    window.__tierConfig = data;
+    (data.tiers || []).forEach((tier) => {
+      const entry = TIER_CATALOG[tier.id];
+      if (entry) {
+        entry.price = tier.price_inr;
+        entry.priceLabel = formatINR(tier.price_inr);
+        entry.billing = tier.billing || entry.billing;
+        if (Array.isArray(tier.deliverables) && tier.deliverables.length) {
+          entry.deliverables = tier.deliverables;
+        }
+      }
+    });
+    setEnterpriseTier(enterpriseTier);
+  } catch (err) {
+    window.__tierConfig = null;
+  }
+  renderTierFeatures(enterpriseTier);
+  applyMonitorLock();
+}
+function renderTierFeatures(tierId) {
+  const list = document.getElementById("enterprise-features");
+  if (!list) {
+    return;
+  }
+  const tiers = window.__tierConfig;
+  list.innerHTML = "";
+  ["continuous_monitor", "multi_framework_agents", "export_reports", "audit_log_view", "roles"].forEach((featureId) => {
+    const feature = tiers && tiers.features ? tiers.features[featureId] : null;
+    const included = Boolean(feature && feature.tiers && feature.tiers[tierId]);
+    const item = document.createElement("li");
+    item.textContent = (feature ? feature.label : featureId) + " ";
+    const badge = document.createElement("span");
+    if (included) {
+      badge.className = "badge included";
+      badge.textContent = "Included";
+    } else {
+      badge.className = "badge upgrade";
+      badge.textContent = tiers ? "Upgrade to Enterprise" : "Tier config unavailable";
+    }
+    item.appendChild(badge);
+    list.appendChild(item);
+  });
+}
 async function refresh() {
-  await Promise.allSettled([loadKPIs(), loadUptime(), loadLayers(), loadProviders(), loadFeed(), loadCompliance(), loadAgents(), loadMonitorTable()]);
+  await Promise.allSettled([loadKPIs(), loadUptime(), loadLayers(), loadProviders(), loadFeed(), loadCompliance(), loadAgents(), loadMonitorTable(), loadMonitor(), loadTierConfig()]);
 }
 
 document.addEventListener("DOMContentLoaded", () => {
   initDashboardLayout();
   initFeedModeToggle(); const sampleToggle = document.getElementById("env-pill"); if (sampleToggle) { sampleToggle.addEventListener("click", () => setFeedMode(!isDemoMode())); } syncSampleBadges();
   setFeedMode(false);
-  initEnterprisePanel(); const heroFix = document.getElementById("hero-fix-btn"); if (heroFix) { heroFix.addEventListener("click", () => { window.location.href = "/dashboard/threat-lab"; }); } initAgentDrawer(); initAgentsFilter(); initDeleteConfirm(); initLayersPopover();
+  initEnterprisePanel(); const heroFix = document.getElementById("hero-fix-btn"); if (heroFix) { heroFix.addEventListener("click", () => { window.location.href = "/dashboard/threat-lab"; }); } initAgentDrawer(); initAgentsFilter(); initDeleteConfirm(); initLayersPopover(); initMonitor();
   initThreatMapControls();
   initDraggableModals();
   initSettingsModal(); initSidebarNav();
