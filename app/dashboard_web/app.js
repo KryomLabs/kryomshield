@@ -143,7 +143,7 @@ function resetDashboardLayout() {
     localStorage.removeItem(DASHBOARD_LAYOUT_KEY);
     localStorage.removeItem(LEGACY_LAYOUT_KEY);
   } catch (err) { /* ignore */ }
-  setLayoutLocked(true, false); pairMapFeedInDefaultOrder();
+  setLayoutLocked(true, false); pairMapFeedInDefaultOrder(); pairLayersStrip();
   const grid = document.getElementById("dashboard-grid");
   if (!grid) { return; }
   dashboardDefaultOrder.forEach((id) => {
@@ -314,7 +314,7 @@ function initDashboardLayout() {
   const cards = getDashboardCards();
   dashboardDefaultOrder = cards.map((card) => card.id); document.querySelectorAll(".card-icon").forEach((el) => { el.textContent = ""; });
   cards.forEach((card) => ensureCardChrome(card));
-  restoreDashboardLayout(); const mapPanel = document.getElementById("threat-map-panel"); const feedPanel = document.getElementById("incident-feed-panel"); if (mapPanel && feedPanel) { mapPanel.after(feedPanel); }
+  restoreDashboardLayout(); const mapPanel = document.getElementById("threat-map-panel"); const feedPanel = document.getElementById("incident-feed-panel"); if (mapPanel && feedPanel) { mapPanel.after(feedPanel); } pairLayersStrip();
   getDashboardCards().forEach((card) => {
     ensureCardChrome(card);
     initCardDrag(card);
@@ -417,7 +417,7 @@ async function loadKPIs() {
   renderAgentTable(scans);
   renderTrend(scans); drawSparkline("spark-scans", scansPerDay30(scans), "#8FA3C8"); drawSparkline("spark-risk", recent.map((scan) => Number(scan.overall_risk || 0)), "#8FA3C8");
   await loadThreatLabMap(todayCount, recent);
-  return scans;
+  window.__lastScans = scans; return scans;
 }
 
 async function loadUptime() {
@@ -435,17 +435,72 @@ async function loadUptime() {
   }
 }
 
+function pairLayersStrip() {
+  const kpiEnd = document.getElementById("kpi-uptime-panel");
+  const layers = document.getElementById("layers-panel");
+  if (kpiEnd && layers) {
+    kpiEnd.after(layers);
+  }
+}
+function initLayersPopover() {
+  const list = document.getElementById("layers-list");
+  const pop = document.getElementById("layers-popover");
+  if (!list || !pop) {
+    return;
+  }
+  const closeLayersPopover = () => pop.classList.add("hidden");
+  list.addEventListener("click", (event) => {
+    const pill = event.target.closest(".layer-pill");
+    if (!pill) {
+      return;
+    }
+    const layers = window.__lastLayers || [];
+    const entry = layers[Number(pill.getAttribute("data-layer-index"))] || null;
+    if (!entry) {
+      return;
+    }
+    const checked = window.__lastLayersAt instanceof Date ? "Checked " + window.__lastLayersAt.toISOString().slice(11, 16) : "Never measured";
+    pop.innerHTML = "";
+    const title = document.createElement("strong");
+    title.textContent = entry.name || "Layer";
+    const module = document.createElement("div");
+    module.textContent = "Module: " + (entry.module || "Not recorded");
+    const status = document.createElement("div");
+    status.textContent = "Status: " + (entry.active ? "Active" : "Inactive");
+    const time = document.createElement("div");
+    time.textContent = checked;
+    pop.appendChild(title);
+    pop.appendChild(module);
+    pop.appendChild(status);
+    pop.appendChild(time);
+    pop.classList.remove("hidden");
+  });
+  list.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" || event.key === " ") {
+      const pill = event.target.closest(".layer-pill");
+      if (pill) {
+        event.preventDefault();
+        pill.click();
+      }
+    }
+  });
+  document.addEventListener("click", (event) => {
+    if (!event.target.closest("#layers-panel")) {
+      closeLayersPopover();
+    }
+  });
+}
 async function loadLayers() {
   const list = document.getElementById("layers-list");
   try {
     const data = await getJSON("/dashboard/layers");
     list.innerHTML = "";
-    data.layers.forEach((layer, index) => {
+    window.__lastLayers = data.layers || []; window.__lastLayersAt = new Date(); data.layers.forEach((layer, index) => {
       const item = document.createElement("li");
       const dot = document.createElement("span");
-      dot.className = "dot " + (layer.active ? "on" : "off");
+      dot.className = "dot " + (layer.active ? "on" : "off"); item.className = "layer-pill"; item.setAttribute("tabindex", "0"); item.setAttribute("role", "button"); item.setAttribute("data-layer-index", String(index));
       item.appendChild(dot);
-      item.appendChild(document.createTextNode((index + 1) + ". " + layer.name + (layer.active ? " · Active" : " · Inactive")));
+      item.appendChild(document.createTextNode(layer.name)); item.title = layer.name + (layer.active ? " - Active" : " - Inactive");
       list.appendChild(item);
     });
   } catch (err) {
@@ -2253,25 +2308,212 @@ function agentActionButton(label, title, onClick) {
   return button;
 }
 
+function agentScans(agent) {
+  const scans = window.__lastScans || [];
+  return scans.filter((scan) => scan.target_name === agent.name || displayAgent(scan.target_name) === agent.name || scan.agent_id === agent.id).slice(-5).reverse();
+}
+function agentTrustScore(agent) {
+  const scans = window.__lastScans || [];
+  const match = scans.filter((scan) => scan.target_name === agent.name || displayAgent(scan.target_name) === agent.name || scan.agent_id === agent.id).slice(-1)[0];
+  if (!match || match.overall_risk === null || match.overall_risk === undefined) {
+    return "Not yet audited";
+  }
+  return String(Math.max(0, Math.round(100 - Number(match.overall_risk))));
+}
+function openAgentDrawer(agent) {
+  const drawer = document.getElementById("agent-drawer");
+  const title = document.getElementById("agent-drawer-title");
+  const body = document.getElementById("agent-drawer-body");
+  if (!drawer || !body) {
+    return;
+  }
+  if (title) {
+    title.textContent = agent.name || "Agent";
+  }
+  body.innerHTML = "";
+  const facts = document.createElement("div");
+  facts.className = "drawer-section drawer-facts";
+  const riskText = agent.risk_score === null || agent.risk_score === undefined ? "Not yet audited" : Number(agent.risk_score).toFixed(1);
+  const lastText = agent.last_scan_at ? String(agent.last_scan_at).slice(0, 19).replace("T", " ") : "Not yet audited";
+  [["Endpoint", agent.endpoint_url || "Not recorded"], ["Status", agent.status || "Unknown"], ["Risk", riskText], ["Trust", agentTrustScore(agent)], ["Last scan", lastText]].forEach(([key, value]) => {
+    const line = document.createElement("div");
+    line.textContent = key + ": " + value;
+    facts.appendChild(line);
+  });
+  body.appendChild(facts);
+  const recent = agentScans(agent);
+  const scanSection = document.createElement("div");
+  scanSection.className = "drawer-section";
+  const scanTitle = document.createElement("h3");
+  scanTitle.textContent = "Recent scans";
+  scanSection.appendChild(scanTitle);
+  if (recent.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "muted";
+    empty.textContent = "No scans yet for this agent.";
+    scanSection.appendChild(empty);
+  }
+  recent.forEach((scan) => {
+    const row = document.createElement("div");
+    row.className = "drawer-scan";
+    const when = document.createElement("span");
+    when.textContent = (scan.started_at ? String(scan.started_at).slice(0, 16).replace("T", " ") : "Not recorded") + " · Risk " + (scan.overall_risk === null || scan.overall_risk === undefined ? "Not yet audited" : Number(scan.overall_risk).toFixed(1));
+    row.appendChild(when);
+    const scanId = scan.id !== undefined && scan.id !== null ? scan.id : scan.scan_id;
+    if (scanId !== undefined && scanId !== null) {
+      const report = document.createElement("a");
+      report.href = "/scans/" + scanId + "/reports/html";
+      report.textContent = "Report";
+      report.className = "report-link";
+      row.appendChild(report);
+    }
+    scanSection.appendChild(row);
+  });
+  body.appendChild(scanSection);
+  const trendSection = document.createElement("div");
+  trendSection.className = "drawer-section";
+  const trendTitle = document.createElement("h3");
+  trendTitle.textContent = "Risk trend";
+  trendSection.appendChild(trendTitle);
+  const spark = document.createElement("canvas");
+  spark.id = "agent-drawer-spark";
+  spark.width = 360;
+  spark.height = 48;
+  trendSection.appendChild(spark);
+  body.appendChild(trendSection);
+  drawSparkline("agent-drawer-spark", recent.map((scan) => Number(scan.overall_risk || 0)).reverse(), "#8FA3C8");
+  drawer.classList.remove("hidden");
+}
+function initAgentDrawer() {
+  const table = document.getElementById("agents-table");
+  const drawer = document.getElementById("agent-drawer");
+  if (!table || !drawer) {
+    return;
+  }
+  table.addEventListener("click", (event) => {
+    if (event.target.closest(".actions") || event.target.closest("button")) {
+      return;
+    }
+    const row = event.target.closest("tbody tr");
+    if (!row || !row.parentNode) {
+      return;
+    }
+    const agent = (window.__lastAgents || [])[Array.from(row.parentNode.children).indexOf(row)];
+    if (agent) {
+      openAgentDrawer(agent);
+    }
+  });
+  document.getElementById("agent-drawer-close").addEventListener("click", () => drawer.classList.add("hidden"));
+  drawer.addEventListener("click", (event) => {
+    if (event.target === drawer) {
+      drawer.classList.add("hidden");
+    }
+  });
+}
+function syncAgentFilterOptions(agents) {
+  const select = document.getElementById("agents-status-filter");
+  if (!select) {
+    return;
+  }
+  const current = select.value;
+  const statuses = Array.from(new Set((agents || []).map((agent) => String(agent.status || "Unknown")))).sort();
+  select.innerHTML = "";
+  const all = document.createElement("option");
+  all.value = "";
+  all.textContent = "All statuses";
+  select.appendChild(all);
+  statuses.forEach((status) => {
+    const option = document.createElement("option");
+    option.value = status.toLowerCase();
+    option.textContent = status;
+    select.appendChild(option);
+  });
+  if (Array.from(select.options).some((option) => option.value === current)) {
+    select.value = current;
+  }
+  applyAgentFilter();
+}
+function applyAgentFilter() {
+  const query = ((document.getElementById("agents-search") || {}).value || "").toLowerCase();
+  const wanted = (document.getElementById("agents-status-filter") || {}).value || "";
+  document.querySelectorAll("#agents-table tbody tr").forEach((row) => {
+    if (!row.querySelector("td.actions")) {
+      return;
+    }
+    const cells = row.querySelectorAll("td");
+    const haystack = ((cells[0] || {}).textContent || "") + " " + ((cells[1] || {}).textContent || "");
+    const statusText = (((cells[2] || {}).textContent) || "").toLowerCase();
+    const matchesQuery = !query || haystack.toLowerCase().indexOf(query) >= 0;
+    const matchesStatus = !wanted || statusText === wanted;
+    row.style.display = matchesQuery && matchesStatus ? "" : "none";
+  });
+}
+function initAgentsFilter() {
+  const search = document.getElementById("agents-search");
+  const select = document.getElementById("agents-status-filter");
+  if (search) {
+    search.addEventListener("input", applyAgentFilter);
+  }
+  if (select) {
+    select.addEventListener("change", applyAgentFilter);
+  }
+}
+let pendingDeleteAgentId = null;
+let deleteConfirmed = false;
+function beginDeleteAgent(agentId) {
+  if (deleteConfirmed && pendingDeleteAgentId === agentId) {
+    deleteConfirmed = false;
+    pendingDeleteAgentId = null;
+    return true;
+  }
+  pendingDeleteAgentId = agentId;
+  const modal = document.getElementById("delete-confirm-modal");
+  const text = document.getElementById("delete-confirm-text");
+  if (text) {
+    text.textContent = "Delete agent " + agentId + " and all its scans?";
+  }
+  if (modal) {
+    modal.classList.remove("hidden");
+  }
+  return false;
+}
+function initDeleteConfirm() {
+  const modal = document.getElementById("delete-confirm-modal");
+  if (!modal) {
+    return;
+  }
+  document.getElementById("delete-confirm-yes").addEventListener("click", () => {
+    modal.classList.add("hidden");
+    if (pendingDeleteAgentId !== null) {
+      deleteConfirmed = true;
+      deleteAgent(pendingDeleteAgentId);
+    }
+  });
+  document.getElementById("delete-confirm-no").addEventListener("click", () => {
+    modal.classList.add("hidden");
+    pendingDeleteAgentId = null;
+    deleteConfirmed = false;
+  });
+}
 async function loadAgents() {
   const body = document.querySelector("#agents-table tbody");
   let agents = [];
   try {
     const data = await getJSON("/agents");
-    agents = data.agents || [];
+    agents = data.agents || []; window.__lastAgents = agents; syncAgentFilterOptions(agents);
   } catch (err) {
-    body.innerHTML = '<tr><td colspan="6" class="muted">Agents unavailable (API key required?)</td></tr>';
+    body.innerHTML = '<tr><td colspan="7" class="muted">Agents unavailable (API key required?)</td></tr>';
     return;
   }
   if (agents.length === 0) {
-    body.innerHTML = '<tr><td colspan="6" class="muted">No agents yet in registry - Connect your first app.</td></tr>';
+    body.innerHTML = '<tr><td colspan="7" class="muted">No agents yet in registry - Connect your first app.<br>1. Connect first app · 2. Test · 3. Scan. <button type="button" class="btn-small" onclick="setFeedMode(true)">Explore Sample</button></td></tr>';
     setText("agents-caption", "Connect an app to scan it directly from the dashboard.");
     return;
   }
   body.innerHTML = "";
   agents.forEach((agent) => {
     const row = document.createElement("tr");
-    row.id = "agent-row-" + agent.id;
+    row.id = "agent-row-" + agent.id; row.setAttribute("data-agent-row", "1");
     const nameCell = document.createElement("td");
     nameCell.textContent = agent.name;
     row.appendChild(nameCell);
@@ -2285,8 +2527,11 @@ async function loadAgents() {
     const riskCell = document.createElement("td");
     riskCell.textContent = agent.risk_score === null || agent.risk_score === undefined ? "Not yet audited" : Number(agent.risk_score).toFixed(1);
     row.appendChild(riskCell);
+    const trustCell = document.createElement("td");
+    trustCell.textContent = agentTrustScore(agent);
+    row.appendChild(trustCell);
     const scanCell = document.createElement("td");
-    scanCell.textContent = agent.last_scan_at ? String(agent.last_scan_at).slice(0, 19).replace("T", " ") : "Never";
+    scanCell.textContent = agent.last_scan_at ? String(agent.last_scan_at).slice(0, 19).replace("T", " ") : "Not yet audited";
     row.appendChild(scanCell);
     const actionsCell = document.createElement("td");
     actionsCell.className = "actions";
@@ -2350,7 +2595,7 @@ async function scanAgent(agentId, adaptive) {
 }
 
 async function deleteAgent(agentId) {
-  if (!window.confirm("Delete agent " + agentId + " and all its scans?")) {
+  if (!beginDeleteAgent(agentId)) {
     return;
   }
   let message;
@@ -2619,7 +2864,7 @@ document.addEventListener("DOMContentLoaded", () => {
   initDashboardLayout();
   initFeedModeToggle(); const sampleToggle = document.getElementById("env-pill"); if (sampleToggle) { sampleToggle.addEventListener("click", () => setFeedMode(!isDemoMode())); } syncSampleBadges();
   setFeedMode(false);
-  initEnterprisePanel(); const heroFix = document.getElementById("hero-fix-btn"); if (heroFix) { heroFix.addEventListener("click", () => { window.location.href = "/dashboard/threat-lab"; }); }
+  initEnterprisePanel(); const heroFix = document.getElementById("hero-fix-btn"); if (heroFix) { heroFix.addEventListener("click", () => { window.location.href = "/dashboard/threat-lab"; }); } initAgentDrawer(); initAgentsFilter(); initDeleteConfirm(); initLayersPopover();
   initThreatMapControls();
   initDraggableModals();
   initSettingsModal();

@@ -323,7 +323,7 @@ def _mermaid_from_graph_dict(graph: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 _PAGE_STYLE = """
-.warn-banner { border: 1px solid var(--amber); color: var(--amber); border-radius: 4px; padding: 10px 14px; margin: 0 0 16px; }
+.warn-banner { border: 1px solid var(--amber); color: var(--amber); background: rgba(255,176,32,.07); border-radius: 8px; padding: 10px 14px; margin: 0 0 16px; font-size: 13px; }
 .score-big { font-size: 52px; font-weight: 800; color: var(--neon); }
 pre.code { background: #0c1428; border: 1px solid var(--panel-edge); border-radius: 4px; padding: 10px; overflow-x: auto; font-size: 12px; white-space: pre-wrap; }
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
@@ -332,6 +332,14 @@ pre.code { background: #0c1428; border: 1px solid var(--panel-edge); border-radi
 .btn-row { display: flex; gap: 10px; margin-top: 12px; }
 h1 { font-size: 24px; margin: 0; }
 .page-sub { color: var(--muted); margin: 4px 0 16px; }
+.twin-cards { display: flex; gap: 10px; margin-bottom: 10px; }
+.twin-card { flex: 1; display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--panel-edge); border-radius: 8px; background: #0c1428; color: var(--text); cursor: pointer; text-align: left; }
+.twin-card.active { border-color: var(--amber); }
+.twin-card-sub { font-size: 12px; color: var(--muted); }
+.tier-card { display: flex; flex-direction: column; gap: 6px; padding: 12px; border: 1px solid var(--panel-edge); border-radius: 8px; background: #0c1428; }
+.tier-meta { font-size: 12px; color: var(--muted); }
+#tl-log { max-height: 160px; overflow: auto; background: #0c1428; border: 1px solid var(--panel-edge); border-radius: 4px; padding: 8px 10px; font-size: 12px; margin-top: 12px; display: flex; flex-direction: column; gap: 2px; }
+#tl-log:empty { display: none; }
 """
 
 
@@ -342,18 +350,22 @@ def _render_form() -> str:
       <h2>Run Audit</h2>
       <div class="form-grid">
         <label>Twin
+          <div class="twin-cards" role="group" aria-label="Twin selector">
+            <button type="button" class="twin-card active" data-twin="sample">Sample Vulnerable Twin<span class="twin-card-sub">Built-in practice target</span></button>
+            <button type="button" class="twin-card" data-twin="custom">Custom Twin JSON<span class="twin-card-sub">Paste your own config</span></button>
+          </div>
           <select id="tl-twin">
             <option value="sample">Sample Vulnerable Twin (audit_config_sample.json)</option>
             <option value="custom">Paste Twin Config JSON</option>
           </select>
         </label>
-        <label>avg_refund_value
+        <label>Avg round value
           <input id="tl-avg" type="number" min="0" step="any" value="2000">
         </label>
-        <label>daily_txn_volume
+        <label>Daily txn volume
           <input id="tl-volume" type="number" min="0" step="1" value="500">
         </label>
-        <label>downtime_cost_per_hour
+        <label>Downtime cost per hour
           <input id="tl-downtime" type="number" min="0" step="any" value="50000">
         </label>
       </div>
@@ -361,9 +373,9 @@ def _render_form() -> str:
         <textarea id="tl-twin-json" rows="6" placeholder='{"twin_id": "...", "agents": [...]}'></textarea>
       </label>
       <div class="btn-row">
-        <button id="tl-quick" type="button">Quick Demo (5 playbooks)</button>
-        <button id="tl-full" type="button">Full Audit (73 playbooks)</button>
-        <button id="tl-expanded" type="button">Full Audit Expanded (500+ playbooks)</button>
+        <div class="tier-card"><button id="tl-quick" type="button">Quick Demo (5 playbooks)</button><span class="tier-meta">Finishes in seconds · 5 playbooks · Best first scan</span></div>
+        <div class="tier-card"><button id="tl-full" type="button">Full Audit (73 playbooks)</button><span class="tier-meta">Takes a few minutes · 73 playbooks · Complete coverage</span></div>
+        <div class="tier-card"><button id="tl-expanded" type="button">Full Audit Expanded (500+ playbooks)</button><span class="tier-meta">Longer run · 500+ playbooks · Full arsenal</span></div>
       </div>
       <p id="tl-status" class="status" aria-live="polite"></p>
       <div class="tl-progress-row">
@@ -371,6 +383,7 @@ def _render_form() -> str:
         <span id="tl-progress-label" class="caption"></span>
         <button id="tl-cancel" type="button" class="ghost" style="display:none">Cancel</button>
       </div>
+      <div id="tl-log" class="tl-log" aria-live="polite"></div>
       <p class="caption">Quick Demo finishes in seconds. Full Audit runs all 73 playbooks and takes a few minutes. Full Audit Expanded runs the 500+ arsenal and takes longer.</p>
     </section>
 """
@@ -592,7 +605,26 @@ _PAGE_SCRIPT = """
 document.getElementById('tl-twin').addEventListener('change', (event) => {
   document.getElementById('tl-json-wrap').style.display =
     event.target.value === 'custom' ? 'block' : 'none';
+  document.querySelectorAll('.twin-card').forEach((card) => { card.classList.toggle('active', card.getAttribute('data-twin') === event.target.value); });
 });
+function tlSelectTwin(value) {
+  const select = document.getElementById('tl-twin');
+  if (select) { select.value = value; select.dispatchEvent(new Event('change')); }
+  document.querySelectorAll('.twin-card').forEach((card) => {
+    card.classList.toggle('active', card.getAttribute('data-twin') === value);
+  });
+}
+document.querySelectorAll('.twin-card').forEach((card) => {
+  card.addEventListener('click', () => tlSelectTwin(card.getAttribute('data-twin')));
+});
+function tlLog(message) {
+  const log = document.getElementById('tl-log');
+  if (!log) { return; }
+  const line = document.createElement('div');
+  line.textContent = new Date().toISOString().slice(11, 19) + ' ' + message;
+  log.appendChild(line);
+  while (log.children.length > 40) { log.removeChild(log.firstChild); }
+}
 async function tlPoll(jobId, total) {
   const status = document.getElementById('tl-status');
   for (;;) {
@@ -606,25 +638,25 @@ async function tlPoll(jobId, total) {
       continue;
     }
     if (data.state === 'done') {
-      status.textContent = 'Done: ' + total + '/' + total + ' playbooks.';
+      status.textContent = 'Done: ' + total + '/' + total + ' playbooks.'; tlLog('Done: ' + total + '/' + total + ' playbooks.');
       tlProgress(total, total, null);
       tlToggleCancel(null);
       window.location.href = '/dashboard/threat-lab?job=' + jobId;
       return;
     }
     if (data.state === 'error') {
-      status.textContent = 'Audit failed: ' + (data.error || 'unknown error');
+      status.textContent = 'Audit failed: ' + (data.error || 'unknown error'); tlLog('Audit failed: ' + (data.error || 'unknown error'));
       tlToggleCancel(null);
       return;
     }
     if (data.state === 'cancelled') {
-      status.textContent = 'Audit cancelled after ' + (data.done || 0) + '/' + total + ' playbooks.';
+      status.textContent = 'Audit cancelled after ' + (data.done || 0) + '/' + total + ' playbooks.'; tlLog('Audit cancelled after ' + (data.done || 0) + '/' + total + ' playbooks.');
       tlToggleCancel(null);
       return;
     }
     status.textContent = 'Running ' + (data.done || 0) + ' / ' + total
       + (data.eta_seconds != null ? ' · ~' + data.eta_seconds + 's left' : '');
-    tlProgress(data.done || 0, total, data.eta_seconds);
+    tlProgress(data.done || 0, total, data.eta_seconds); tlLog('Running ' + (data.done || 0) + ' / ' + total + ' playbooks.');
   }
 }
 function tlProgress(done, total, eta) {
@@ -657,7 +689,7 @@ function tlToggleCancel(jobId) {
 }
 async function tlRun(mode) {
   const status = document.getElementById('tl-status');
-  status.textContent = 'Starting audit…';
+  status.textContent = 'Starting audit…'; tlLog('Starting audit…');
   let twin = 'sample';
   if (document.getElementById('tl-twin').value === 'custom') {
     try {

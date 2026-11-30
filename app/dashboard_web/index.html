@@ -79,9 +79,10 @@
         <button class="collapse-btn" type="button" aria-label="Collapse My Agents" aria-expanded="true">−</button>
       </div>
       <div class="card-body">
+        <div class="agents-toolbar"><input id="agents-search" class="input" type="search" placeholder="Search agents or endpoints" aria-label="Search agents"><select id="agents-status-filter" aria-label="Filter by status"><option value="">All statuses</option></select></div>
         <table id="agents-table">
-          <thead><tr><th>Agent Name</th><th>Endpoint</th><th>Status</th><th>Last Risk</th><th>Last Scan</th><th>Actions</th></tr></thead>
-          <tbody><tr><td colspan="6" class="muted">No agents yet in registry - Connect your first app.</td></tr></tbody>
+          <thead><tr><th>Agent</th><th>Endpoint</th><th>Status</th><th>Risk</th><th>Trust</th><th>Last scan</th><th>Actions</th></tr></thead>
+          <tbody><tr><td colspan="7" class="muted">No agents yet in registry - Connect your first app.<br>1. Connect first app · 2. Test · 3. Scan. <button type="button" class="btn-small" onclick="setFeedMode(true)">Explore Sample</button></td></tr></tbody>
         </table>
         <p class="caption" id="agents-caption">Connect an app to scan it directly from the dashboard.</p>
       </div>
@@ -140,6 +141,7 @@
         <button class="collapse-btn" type="button" aria-label="Collapse 7-Layer Defense" aria-expanded="true">−</button>
       </div>
       <div class="card-body"><ul id="layers-list"><li class="muted">Loading…</li></ul></div>
+      <div id="layers-popover" class="popover hidden" role="dialog" aria-label="Layer details"></div>
       <div class="resize-handle" data-resize-handle title="Drag to resize" aria-hidden="true"></div>
     </div>
 
@@ -361,6 +363,19 @@
     </div>
   </main>
 
+  <div id="agent-drawer" class="drawer hidden" role="dialog" aria-label="Agent details">
+    <div class="drawer-box">
+      <div class="drawer-header"><h2 id="agent-drawer-title">Agent</h2><button id="agent-drawer-close" type="button" aria-label="Close agent details">×</button></div>
+      <div id="agent-drawer-body"></div>
+    </div>
+  </div>
+  <div id="delete-confirm-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="delete-confirm-title">
+    <div class="modal-box">
+      <h2 id="delete-confirm-title">Delete agent?</h2>
+      <p id="delete-confirm-text"></p>
+      <div class="modal-actions"><button id="delete-confirm-no" type="button" class="btn btn-ghost">Cancel</button><button id="delete-confirm-yes" type="button" class="btn btn-danger">Delete</button></div>
+    </div>
+  </div>
   <div id="settings-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
     <div class="modal-box draggable-modal">
       <div class="modal-header" data-modal-drag-handle title="Drag to move">
