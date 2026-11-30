@@ -164,6 +164,7 @@ function setCardCollapsed(card, collapsed, save) {
 }
 
 function ensureCardChrome(card) {
+  if (card.classList.contains("compact")) { return; }
   const header = card.querySelector(".card-header");
   if (header && !header.querySelector(".maximize-btn")) {
     const btn = document.createElement("button");
@@ -245,6 +246,7 @@ function startCardResize(card, event, mode) {
 }
 
 function initCardResize(card) {
+  if (card.classList.contains("compact")) { return; }
   const handle = card.querySelector("[data-resize-handle]");
   if (handle) {
     handle.addEventListener("pointerdown", (event) => startCardResize(card, event, "both"));
@@ -258,6 +260,7 @@ function initCardResize(card) {
 }
 
 function initCardDrag(card) {
+  if (card.classList.contains("compact")) { return; }
   const handle = card.querySelector("[data-drag-handle]");
   if (!handle) { return; }
   handle.addEventListener("mousedown", (event) => {
@@ -301,7 +304,7 @@ function initCardDrag(card) {
 
 function initDashboardLayout() {
   const cards = getDashboardCards();
-  dashboardDefaultOrder = cards.map((card) => card.id);
+  dashboardDefaultOrder = cards.map((card) => card.id); document.querySelectorAll(".card-icon").forEach((el) => { el.textContent = ""; });
   cards.forEach((card) => ensureCardChrome(card));
   restoreDashboardLayout();
   getDashboardCards().forEach((card) => {
@@ -386,25 +389,25 @@ async function loadKPIs() {
   const history = await getJSON("/scans").catch(() => ({ scans: [], total: 0 }));
   const scans = history.scans || [];
   const recent = scans.slice(-20);
-  setText("kpi-agents", String(history.total || 0));
+  setText("kpi-agents", String(history.total || 0)); setText("kpi-scans-sub", "+" + scans.filter((scan) => Date.now() - new Date(scan.started_at).getTime() < 604800000).length + " this week");
   if (recent.length === 0) {
     setText("global-score", "--");
-    setText("kpi-risk", "--");
+    setText("kpi-risk", "--"); document.getElementById("kpi-risk").className = "kpi-value val-idle";
     setText("kpi-risk-band", "Not yet audited");
   } else {
     const avg = recent.reduce((sum, scan) => sum + scan.overall_risk, 0) / recent.length;
     setText("global-score", String(Math.round(100 - avg)));
-    setText("kpi-risk", avg.toFixed(1));
+    setText("kpi-risk", avg.toFixed(1)); document.getElementById("kpi-risk").className = "kpi-value " + (avg <= 20 ? "val-safe" : avg <= 50 ? "val-hold" : "val-fail"); const riskDelta = recent[recent.length - 1].overall_risk - recent[0].overall_risk; setText("kpi-risk-sub", recent.length > 1 ? "Delta " + (riskDelta >= 0 ? "+" : "") + riskDelta.toFixed(1) + " across last " + recent.length : "First scan");
     setText("kpi-risk-band", riskBand(avg));
   }
   const today = new Date().toISOString().slice(0, 10);
   const blocked = await getJSON("/gateway/logs?decision=block&limit=200").catch(() => ({ decisions: [] }));
   const rows = blocked.decisions || [];
   const todayCount = rows.filter((row) => utcDay(row.created_at) === today).length;
-  setText("kpi-blocked", String(todayCount));
+  setText("kpi-blocked", String(todayCount)); const todayRows = rows.filter((row) => utcDay(row.created_at) === today); setText("kpi-blocked-sub", todayRows.length ? "Latest block " + String(todayRows[0].created_at).slice(11, 16) : "No blocks yet today"); document.getElementById("kpi-blocked").className = "kpi-value " + (todayCount > 0 ? "val-safe" : "val-idle");
   renderThreatMap(rows.filter((row) => utcDay(row.created_at) === today));
   renderAgentTable(scans);
-  renderTrend(scans);
+  renderTrend(scans); drawSparkline("spark-scans", scansPerDay30(scans), "#8FA3C8"); drawSparkline("spark-risk", recent.map((scan) => Number(scan.overall_risk || 0)), "#8FA3C8");
   await loadThreatLabMap(todayCount, recent);
   return scans;
 }
@@ -414,11 +417,11 @@ async function loadUptime() {
     const data = await getJSON("/api/provider-health");
     const providers = (data && data.providers) || [];
     if (providers.length === 0) {
-      setText("kpi-uptime", "Idle");
+      setText("kpi-uptime", "Idle"); document.getElementById("kpi-uptime").className = "kpi-value val-idle"; setText("kpi-uptime-sub", "No provider activity");
       return;
     }
     const healthy = providers.filter((p) => p.status === "healthy").length;
-    setText("kpi-uptime", healthy + "/" + providers.length + " healthy");
+    setText("kpi-uptime", healthy + "/" + providers.length + " healthy"); document.getElementById("kpi-uptime").className = "kpi-value " + (healthy === providers.length ? "val-safe" : healthy > 0 ? "val-hold" : "val-idle"); setText("kpi-uptime-sub", "Updated " + new Date().toISOString().slice(11, 16));
   } catch (err) {
     setText("kpi-uptime", "Idle");
   }
@@ -717,7 +720,7 @@ function initTileMap() {
 let feedDemoMode = false;
 function isDemoMode() { return feedDemoMode === true; }
 function setFeedMode(demoOn) {
-  feedDemoMode = demoOn === true;
+  feedDemoMode = demoOn === true; setText("env-pill", feedDemoMode ? "Sample" : "Live"); const envEl = document.getElementById("env-pill"); if (envEl) { envEl.className = "env-pill " + (feedDemoMode ? "sample" : "live"); }
   const liveBtn = document.getElementById("feed-mode-live");
   const demoBtn = document.getElementById("feed-mode-demo");
   if (liveBtn) { liveBtn.classList.toggle("active", !feedDemoMode); }
@@ -1582,10 +1585,10 @@ async function loadThreatLabMap(gatewayToday, recentScans) {
     return;
   }
   if (!data || data.empty) {
-    showQuickDemoAction();
+    showQuickDemoAction(); renderHero(null, recentScans, gatewayToday);
     return;
   }
-  renderAuditMap(data);
+  renderAuditMap(data); renderHero(data, recentScans, gatewayToday);
   setText("kpi-blocked", String(gatewayToday + Number(data.blocked_count || 0)));
   if (recentScans.length === 0 && typeof data.score === "number") {
     const risk = 100 - data.score / 10;
@@ -1830,6 +1833,139 @@ function renderTrend(scans) {
       scales: { y: { beginAtZero: true, ticks: { precision: 0 } } },
     },
   });
+}
+
+function scansPerDay30(scans) {
+  const days = [];
+  const now = new Date();
+  for (let i = 29; i >= 0; i--) {
+    days.push(new Date(now.getTime() - i * 86400000).toISOString().slice(0, 10));
+  }
+  const perDay = Object.fromEntries(days.map((day) => [day, 0]));
+  (scans || []).forEach((scan) => {
+    const day = utcDay(scan.started_at);
+    if (day in perDay) {
+      perDay[day] += 1;
+    }
+  });
+  return days.map((day) => perDay[day]);
+}
+
+function drawSparkline(canvasId, values, stroke) {
+  const canvas = document.getElementById(canvasId);
+  if (!canvas || !canvas.getContext) {
+    return;
+  }
+  const points = (values || []).map((v) => Number(v) || 0);
+  if (points.length < 2) {
+    canvas.style.display = "none";
+    return;
+  }
+  const ctx = canvas.getContext("2d");
+  if (!ctx) {
+    return;
+  }
+  const width = canvas.width || 120;
+  const height = canvas.height || 28;
+  const min = Math.min.apply(null, points);
+  const max = Math.max.apply(null, points);
+  const span = max - min || 1;
+  ctx.clearRect(0, 0, width, height);
+  ctx.strokeStyle = stroke || "#8FA3C8";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  points.forEach((value, index) => {
+    const x = (index / (points.length - 1)) * (width - 4) + 2;
+    const y = height - 3 - ((value - min) / span) * (height - 6);
+    if (index === 0) {
+      ctx.moveTo(x, y);
+    } else {
+      ctx.lineTo(x, y);
+    }
+  });
+  ctx.stroke();
+  canvas.style.display = "";
+}
+
+function setHeroHonest(id, honest) {
+  const node = document.getElementById(id);
+  if (node) {
+    node.classList.toggle("honest", honest === true);
+  }
+}
+
+function renderHero(data, recentScans, gatewayToday) {
+  const scans = recentScans || [];
+  const hasScans = scans.length > 0;
+  const hasAudit = Boolean(data && !data.empty);
+  const fails = hasAudit ? Number(data.fail_count || 0) : 0;
+  const risky = scans.filter((scan) => Number(scan.overall_risk || 0) > 50).length;
+  let verdict = "Not yet audited";
+  let stripSuffix = "hero-idle";
+  let chipSuffix = "verdict-idle";
+  if ((hasAudit && fails > 0) || risky > 0) {
+    verdict = "At Risk";
+    stripSuffix = "hero-risk";
+    chipSuffix = "verdict-risk";
+  } else if (hasAudit || hasScans) {
+    verdict = "Safe";
+    stripSuffix = "hero-safe";
+    chipSuffix = "verdict-safe";
+  }
+  const strip = document.getElementById("hero-strip");
+  if (strip) {
+    strip.className = "hero-strip " + stripSuffix;
+  }
+  const chip = document.getElementById("verdict-chip");
+  if (chip) {
+    chip.className = "verdict-chip " + chipSuffix;
+  }
+  setText("hero-verdict", verdict);
+  setText("verdict-chip", verdict);
+  if (hasAudit && typeof data.score === "number") {
+    setText("hero-score", String(data.score) + "/1000");
+    setHeroHonest("hero-score", false);
+  } else {
+    setText("hero-score", "Not yet audited");
+    setHeroHonest("hero-score", true);
+  }
+  const trend = readScoreHistory("last-audit").map((entry) => Number(entry.score) || 0);
+  if (trend.length >= 2) {
+    const delta = trend[trend.length - 1] - trend[0];
+    setText("hero-delta", (delta >= 0 ? "+" : "") + String(delta) + " since last check");
+  } else {
+    setText("hero-delta", "First audit pending");
+  }
+  if (hasAudit) {
+    setText("hero-fails", String(fails));
+    setHeroHonest("hero-fails", false);
+  } else {
+    setText("hero-fails", "Not yet audited");
+    setHeroHonest("hero-fails", true);
+  }
+  setText("hero-blocked", String(gatewayToday || 0));
+  if (hasScans) {
+    setText("hero-atrisk", String(risky));
+    setHeroHonest("hero-atrisk", false);
+  } else {
+    setText("hero-atrisk", "Not yet audited");
+    setHeroHonest("hero-atrisk", true);
+  }
+  const worst = hasAudit ? data.worst_attack || null : null;
+  if (worst) {
+    setText("hero-worst-title", worst.title || worst.playbook_id || "Worst attack");
+    if (worst.loss_max === null || worst.loss_max === undefined) {
+      setText("hero-worst-loss", "No losses recorded");
+    } else {
+      setText("hero-worst-loss", "Rs " + Number(worst.loss_max).toLocaleString("en-IN"));
+    }
+  } else if (hasAudit) {
+    setText("hero-worst-title", "No failures recorded");
+    setText("hero-worst-loss", "No losses recorded");
+  } else {
+    setText("hero-worst-title", "No failures recorded");
+    setText("hero-worst-loss", "Not yet audited");
+  }
 }
 
 function renderPct(id, value) {
@@ -2347,7 +2483,7 @@ document.addEventListener("DOMContentLoaded", () => {
   initDashboardLayout();
   initFeedModeToggle();
   setFeedMode(false);
-  initEnterprisePanel();
+  initEnterprisePanel(); const heroFix = document.getElementById("hero-fix-btn"); if (heroFix) { heroFix.addEventListener("click", () => { window.location.href = "/dashboard/threat-lab"; }); }
   initThreatMapControls();
   initDraggableModals();
   initSettingsModal();

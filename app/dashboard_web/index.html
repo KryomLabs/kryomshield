@@ -25,15 +25,18 @@
       <a href="#compliance-panel">Compliance</a>
       <a href="#agent-risk-panel">Agent Risk vs Trust Score</a>
       <a href="#enterprise-panel">Enterprise</a>
+      <a id="threat-lab-btn" class="sidebar-threatlab" href="/dashboard/threat-lab">Threat Lab</a>
     </nav>
     <span class="chip sidebar-chip">Shield Active</span>
   </aside>
   <header class="topbar">
     <div class="brand">
       <span class="logo">KRYOMSHIELD</span>
-      <span class="tagline">The Shield for Every AI Agent</span>
+      <span class="tagline">The Shield for Every AI Agent</span><span class="workspace">Default workspace</span><span class="env-pill live" id="env-pill">Live</span>
     </div>
+    <div class="topbar-center"><input id="global-search" class="input" type="search" placeholder="Search agents, playbooks, traces, policies" aria-label="Global search"></div>
     <div class="topbar-right">
+      <span class="verdict-chip verdict-idle" id="verdict-chip">Not yet audited</span>
       <span class="live-badge"><span class="pulse"></span>LIVE</span>
       <div class="score-box">
         <span class="score-label">Global Security Score</span>
@@ -42,11 +45,30 @@
       <div class="view-menu"><button id="view-menu-btn" type="button" class="ghost btn btn-ghost" aria-haspopup="true" aria-expanded="false">View</button><div id="view-menu-dropdown" class="view-dropdown hidden"><button id="lock-layout-btn" type="button" class="ghost btn btn-ghost" aria-pressed="true">Lock Layout</button>
       <button id="reset-layout-btn" type="button" class="ghost btn btn-ghost">Reset Layout</button></div></div>
       <button id="connect-app-btn" type="button">+ Connect App</button>
-      <button id="threat-lab-btn" type="button" onclick="window.location.href='/dashboard/threat-lab'">Threat Lab</button>
-      <button id="settings-btn" type="button">Settings</button>
+      <!-- Threat Lab moved to sidebar (Phase 2A) -->
+      <button id="settings-btn" type="button" aria-label="Settings" title="Settings">⚙</button>
     </div>
   </header>
 
+  <section id="hero-strip" class="hero-strip hero-idle" aria-label="Security posture">
+    <div class="hero-verdict">
+      <span class="hero-label">Security Posture</span>
+      <span class="hero-score honest" id="hero-score">Not yet audited</span>
+      <span class="hero-verdict-name" id="hero-verdict">Not yet audited</span>
+      <span class="hero-delta" id="hero-delta">First audit pending</span>
+    </div>
+    <div class="hero-counts">
+      <div class="hero-count"><span class="hero-count-label">Failing playbooks</span><span class="hero-value honest" id="hero-fails">Not yet audited</span></div>
+      <div class="hero-count"><span class="hero-count-label">Blocked calls today</span><span class="hero-value" id="hero-blocked">0</span></div>
+      <div class="hero-count"><span class="hero-count-label">Agents at risk</span><span class="hero-value honest" id="hero-atrisk">Not yet audited</span></div>
+    </div>
+    <div class="hero-worst">
+      <span class="hero-label">Worst attack</span>
+      <strong class="hero-worst-title" id="hero-worst-title">No failures recorded</strong>
+      <span class="hero-worst-loss" id="hero-worst-loss">No losses recorded</span>
+      <button class="btn btn-green hero-fix" id="hero-fix-btn" type="button">Fix in Threat Lab</button>
+    </div>
+  </section>
   <main id="dashboard-grid" class="dashboard-grid">
     <section class="card dashboard-card" id="agents-panel" data-card-id="agents-panel" data-default-span="12" aria-label="Connected apps">
       <div class="card-header drag-handle" data-drag-handle title="Drag to reorder">
@@ -65,47 +87,47 @@
       <div class="resize-handle" data-resize-handle title="Drag to resize" aria-hidden="true"></div>
     </section>
 
-    <div class="card kpi dashboard-card" id="kpi-protected-panel" data-card-id="kpi-protected-panel" data-default-span="3">
+    <div class="card kpi dashboard-card compact" id="kpi-protected-panel" data-card-id="kpi-protected-panel" data-default-span="3">
       <div class="card-header drag-handle" data-drag-handle title="Drag to reorder">
         <span class="card-icon" aria-hidden="true">P</span>
         <span class="kpi-label">Total Scans</span><!-- Phase 1: renamed from "Protected Agents"; value is scan total -->
         <span class="resize-hint">Resize</span>
         <button class="collapse-btn" type="button" aria-label="Collapse Total Scans" aria-expanded="true">−</button>
       </div>
-      <div class="card-body"><span class="kpi-value" id="kpi-agents">--</span><span class="kpi-sub kpi-source">Based on scans</span></div>
+      <div class="card-body"><span class="kpi-value" id="kpi-agents">--</span><span class="kpi-sub kpi-source">Based on scans</span><span class="kpi-sub kpi-delta" id="kpi-scans-sub"></span><canvas class="spark" id="spark-scans" width="120" height="28" aria-hidden="true"></canvas></div>
       <div class="resize-handle" data-resize-handle title="Drag to resize" aria-hidden="true"></div>
     </div>
 
-    <div class="card kpi dashboard-card" id="kpi-threats-panel" data-card-id="kpi-threats-panel" data-default-span="3">
+    <div class="card kpi dashboard-card compact" id="kpi-threats-panel" data-card-id="kpi-threats-panel" data-default-span="3">
       <div class="card-header drag-handle" data-drag-handle title="Drag to reorder">
         <span class="card-icon" aria-hidden="true">T</span>
-        <span class="kpi-label">Threats Blocked</span>
+        <span class="kpi-label">Threats Blocked Today</span>
         <span class="resize-hint">Resize</span>
         <button class="collapse-btn" type="button" aria-label="Collapse Threats Blocked" aria-expanded="true">−</button>
       </div>
-      <div class="card-body"><span class="kpi-value" id="kpi-blocked">--</span><span class="kpi-sub kpi-source">Based on gateway + audit</span></div>
+      <div class="card-body"><span class="kpi-value" id="kpi-blocked">--</span><span class="kpi-sub kpi-source">Based on gateway + audit</span><span class="kpi-sub kpi-delta" id="kpi-blocked-sub"></span></div>
       <div class="resize-handle" data-resize-handle title="Drag to resize" aria-hidden="true"></div>
     </div>
 
-    <div class="card kpi dashboard-card" id="kpi-risk-panel" data-card-id="kpi-risk-panel" data-default-span="3">
+    <div class="card kpi dashboard-card compact" id="kpi-risk-panel" data-card-id="kpi-risk-panel" data-default-span="3">
       <div class="card-header drag-handle" data-drag-handle title="Drag to reorder">
         <span class="card-icon" aria-hidden="true">R</span>
         <span class="kpi-label">Avg Risk</span>
         <span class="resize-hint">Resize</span>
         <button class="collapse-btn" type="button" aria-label="Collapse Avg Risk" aria-expanded="true">−</button>
       </div>
-      <div class="card-body"><span class="kpi-value" id="kpi-risk">--</span><span class="kpi-sub" id="kpi-risk-band"></span><span class="kpi-sub kpi-source">Based on scans</span></div>
+      <div class="card-body"><span class="kpi-value" id="kpi-risk">--</span><span class="kpi-sub" id="kpi-risk-band"></span><span class="kpi-sub kpi-source">Based on scans</span><span class="kpi-sub kpi-delta" id="kpi-risk-sub"></span><canvas class="spark" id="spark-risk" width="120" height="28" aria-hidden="true"></canvas></div>
       <div class="resize-handle" data-resize-handle title="Drag to resize" aria-hidden="true"></div>
     </div>
 
-    <div class="card kpi dashboard-card" id="kpi-uptime-panel" data-card-id="kpi-uptime-panel" data-default-span="3">
+    <div class="card kpi dashboard-card compact" id="kpi-uptime-panel" data-card-id="kpi-uptime-panel" data-default-span="3">
       <div class="card-header drag-handle" data-drag-handle title="Drag to reorder">
         <span class="card-icon" aria-hidden="true">U</span>
-        <span class="kpi-label">Provider Uptime</span>
+        <span class="kpi-label">Provider Health</span>
         <span class="resize-hint">Resize</span>
         <button class="collapse-btn" type="button" aria-label="Collapse Provider Uptime" aria-expanded="true">−</button>
       </div>
-      <div class="card-body"><span class="kpi-value" id="kpi-uptime">--</span><span class="kpi-sub kpi-source">Based on provider health</span></div>
+      <div class="card-body"><span class="kpi-value" id="kpi-uptime">--</span><span class="kpi-sub kpi-source">Based on provider health</span><span class="kpi-sub kpi-delta" id="kpi-uptime-sub"></span></div>
       <div class="resize-handle" data-resize-handle title="Drag to resize" aria-hidden="true"></div>
     </div>
 
