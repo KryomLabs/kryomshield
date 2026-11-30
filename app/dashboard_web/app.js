@@ -130,12 +130,20 @@ function setLayoutLocked(locked, save) {
 }
 function toggleLayoutLock() { setLayoutLocked(!layoutLocked, true); }
 
+function pairMapFeedInDefaultOrder() {
+  const feedIndex = dashboardDefaultOrder.indexOf("incident-feed-panel");
+  if (feedIndex >= 0) {
+    dashboardDefaultOrder.splice(feedIndex, 1);
+  }
+  const mapIndex = dashboardDefaultOrder.indexOf("threat-map-panel");
+  dashboardDefaultOrder.splice(mapIndex < 0 ? dashboardDefaultOrder.length : mapIndex + 1, 0, "incident-feed-panel");
+}
 function resetDashboardLayout() {
   try {
     localStorage.removeItem(DASHBOARD_LAYOUT_KEY);
     localStorage.removeItem(LEGACY_LAYOUT_KEY);
   } catch (err) { /* ignore */ }
-  setLayoutLocked(true, false);
+  setLayoutLocked(true, false); pairMapFeedInDefaultOrder();
   const grid = document.getElementById("dashboard-grid");
   if (!grid) { return; }
   dashboardDefaultOrder.forEach((id) => {
@@ -306,7 +314,7 @@ function initDashboardLayout() {
   const cards = getDashboardCards();
   dashboardDefaultOrder = cards.map((card) => card.id); document.querySelectorAll(".card-icon").forEach((el) => { el.textContent = ""; });
   cards.forEach((card) => ensureCardChrome(card));
-  restoreDashboardLayout();
+  restoreDashboardLayout(); const mapPanel = document.getElementById("threat-map-panel"); const feedPanel = document.getElementById("incident-feed-panel"); if (mapPanel && feedPanel) { mapPanel.after(feedPanel); }
   getDashboardCards().forEach((card) => {
     ensureCardChrome(card);
     initCardDrag(card);
@@ -718,9 +726,16 @@ function initTileMap() {
 }
 /* P0 fix: feed honesty — simulated demo threats are labeled and gated. */
 let feedDemoMode = false;
+function syncSampleBadges() {
+  const on = isDemoMode();
+  ["map-sample-badge", "feed-sample-badge", "hero-sample-badge", "kpi-scans-sample", "kpi-threats-sample", "kpi-risk-sample", "kpi-uptime-sample"].forEach((id) => {
+    const badge = document.getElementById(id);
+    if (badge) { badge.classList.toggle("hidden", !on); }
+  });
+}
 function isDemoMode() { return feedDemoMode === true; }
 function setFeedMode(demoOn) {
-  feedDemoMode = demoOn === true; setText("env-pill", feedDemoMode ? "Sample" : "Live"); const envEl = document.getElementById("env-pill"); if (envEl) { envEl.className = "env-pill " + (feedDemoMode ? "sample" : "live"); }
+  feedDemoMode = demoOn === true; setText("env-pill", feedDemoMode ? "Sample" : "Live"); const envEl = document.getElementById("env-pill"); if (envEl) { envEl.className = "env-pill " + (feedDemoMode ? "sample" : "live"); envEl.setAttribute("aria-pressed", feedDemoMode ? "true" : "false"); } syncSampleBadges();
   const liveBtn = document.getElementById("feed-mode-live");
   const demoBtn = document.getElementById("feed-mode-demo");
   if (liveBtn) { liveBtn.classList.toggle("active", !feedDemoMode); }
@@ -819,7 +834,7 @@ function prependIncidentFeedItem(threat) {
     (threat.attackType || "Threat") + " · " + (threat.city || threat.country || "")
     + (threat.ip ? " · " + threat.ip : "") + " · Risk " + (threat.riskScore || "Not yet audited") + " · " + when
   ));
-  feed.insertBefore(item, feed.firstChild);
+  decorateFeedItem(item, item.querySelector(".badge.block") || item.querySelector(".badge"), { tool_call: threat.attackType, agent_id: threat.city || threat.country, decision: threat.decision, created_at: threat.time, risk_score: threat.riskScore, id: threat.id, simulated: threat.simulated === true }, null); feed.insertBefore(item, feed.firstChild);
   while (feed.children.length > 8) { feed.removeChild(feed.lastChild); }
 }
 function simulateLiveThreat() {
@@ -1008,6 +1023,7 @@ function showThreatMapInfo(node, pos) {
     (edge) => edge.from_id === node.id || edge.to_id === node.id
   ).length;
   const blast = Math.max(1, connected + 1) + " nodes";
+  const details = threatDetailsForNode(node, threatMapState.nodes.indexOf(node));
   content.innerHTML = "";
   const title = document.createElement("strong");
   title.textContent = agentName;
@@ -1019,6 +1035,12 @@ function showThreatMapInfo(node, pos) {
     ["Playbook", String(playbook)],
     ["Loss", loss],
     ["Blast radius", blast],
+    ["Attack Type", details.attackType],
+    ["IP", details.ip],
+    ["Country", details.country],
+    ["Risk", String(details.riskScore)],
+    ["Time", String(details.time)],
+    ["Decision", details.decision],
   ].forEach(([key, value]) => {
     const line = document.createElement("div");
     line.textContent = key + ": " + value;
@@ -1028,6 +1050,11 @@ function showThreatMapInfo(node, pos) {
   fix.href = "/dashboard/threat-lab";
   fix.textContent = "Fix in Threat Lab";
   fix.className = "map-fix-link";
+  const evidence = document.createElement("a");
+  evidence.href = "/dashboard/threat-lab";
+  evidence.textContent = "Evidence in Threat Lab";
+  evidence.className = "map-fix-link";
+  content.appendChild(evidence);
   content.appendChild(fix);
   info.classList.remove("hidden");
 }
@@ -1441,7 +1468,7 @@ function ensureThreatLegend() {
   }
   const legend = document.createElement("div");
   legend.id = "threat-map-legend";
-  [[MAP_COLORS.fail, "Attack succeeded"], [MAP_COLORS.pass, "Blocked / Safe"], [MAP_COLORS.blocked, "Blocked by guardrail"]].forEach(([color, text]) => {
+  [[MAP_COLORS.fail, "Attack succeeded"], [MAP_COLORS.hold, "Hold for review"], [MAP_COLORS.pass, "Blocked / Safe"], [MAP_COLORS.blocked, "Blocked by guardrail"]].forEach(([color, text]) => {
     const item = document.createElement("span");
     const dot = document.createElement("span");
     dot.className = "legend-dot";
@@ -1540,6 +1567,24 @@ function showQuickDemoAction() {
   button.textContent = "Run Quick Demo";
   button.addEventListener("click", () => runQuickDemoFromDashboard(button));
   caption.appendChild(button);
+  const emptyBox = document.getElementById("threat-map-empty");
+  if (emptyBox && !document.getElementById("threat-map-empty-btn")) {
+    emptyBox.classList.remove("hidden");
+    emptyBox.innerHTML = "";
+    const emptyTitle = document.createElement("strong");
+    emptyTitle.textContent = "Not yet audited";
+    const emptyGuide = document.createElement("p");
+    emptyGuide.textContent = "Run a Quick Demo audit to populate the threat map. Takes about 1 minute.";
+    const emptyBtn = document.createElement("button");
+    emptyBtn.id = "threat-map-empty-btn";
+    emptyBtn.type = "button";
+    emptyBtn.className = "btn-small";
+    emptyBtn.textContent = "Run Quick Demo";
+    emptyBtn.addEventListener("click", () => runQuickDemoFromDashboard(emptyBtn));
+    emptyBox.appendChild(emptyTitle);
+    emptyBox.appendChild(emptyGuide);
+    emptyBox.appendChild(emptyBtn);
+  }
 }
 
 async function runQuickDemoFromDashboard(button) {
@@ -1703,13 +1748,104 @@ async function loadProviders() {
   }
 }
 
+function feedSeverity(row) {
+  const risk = Number(row.risk_score ?? row.risk ?? NaN);
+  if (!Number.isNaN(risk)) {
+    return risk >= 80 ? "sev-fail" : risk >= 50 ? "sev-hold" : "sev-safe";
+  }
+  const decision = String(row.decision || "").toLowerCase();
+  if (decision === "block" || decision === "blocked") {
+    return "sev-fail";
+  }
+  if (decision === "allow" || decision === "allowed" || decision === "require_approval") {
+    return "sev-hold";
+  }
+  return "sev-idle";
+}
+
+function timeAgo(iso) {
+  const then = new Date(iso).getTime();
+  if (!iso || Number.isNaN(then)) {
+    return "Not recorded";
+  }
+  const seconds = Math.max(0, Math.floor((Date.now() - then) / 1000));
+  if (seconds < 60) {
+    return seconds + "s ago";
+  }
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) {
+    return minutes + "m ago";
+  }
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) {
+    return hours + "h ago";
+  }
+  return Math.floor(hours / 24) + "d ago";
+}
+
+function decorateFeedItem(item, badge, row, mainText) {
+  if (!item || !row) {
+    return;
+  }
+  if (badge) {
+    badge.classList.add(feedSeverity(row));
+  }
+  if (mainText) {
+    item.append(mainText);
+  }
+  item.append(" · " + timeAgo(row.created_at));
+  const detail = document.createElement("div");
+  detail.className = "feed-detail hidden";
+  const trace = document.createElement("div");
+  trace.textContent = "Trace: " + (row.tool_call || "call") + " by " + (row.agent_id || "Unknown agent") + " at " + String(row.created_at || "Not recorded").slice(0, 19).replace("T", " ");
+  const rule = document.createElement("div");
+  rule.textContent = "Policy rule: " + (row.policy_pack || row.policy || row.reason || "Not recorded");
+  const evidence = document.createElement("div");
+  if (row.simulated) {
+    evidence.textContent = "Evidence: sample record " + (row.id || "(unsaved)") + " (not a real decision)";
+  } else {
+    evidence.textContent = "Evidence: decision record " + (row.id !== undefined && row.id !== null ? "#" + row.id : "(unsaved)") + " retained in gateway log";
+  }
+  const actions = document.createElement("div");
+  actions.className = "feed-actions";
+  ["Block", "Approve"].forEach((label) => {
+    const actionBtn = document.createElement("button");
+    actionBtn.type = "button";
+    actionBtn.textContent = label;
+    actionBtn.disabled = true;
+    actionBtn.title = "Decisions are recorded at call time - read-only here";
+    actions.appendChild(actionBtn);
+  });
+  detail.appendChild(trace);
+  detail.appendChild(rule);
+  detail.appendChild(evidence);
+  detail.appendChild(actions);
+  item.appendChild(detail);
+  item.classList.add("feed-expandable");
+  item.setAttribute("tabindex", "0");
+  item.setAttribute("role", "button");
+  const toggleFeedDetail = () => detail.classList.toggle("hidden");
+  item.addEventListener("click", (event) => {
+    if (event.target.closest("button")) {
+      return;
+    }
+    toggleFeedDetail();
+  });
+  item.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      toggleFeedDetail();
+    }
+  });
+}
+
 async function loadFeed() {
   const feed = document.getElementById("incident-feed");
   try {
     const data = await getJSON("/gateway/logs?limit=5");
     const rows = data.decisions || [];
     if (rows.length === 0) {
-      feed.innerHTML = '<li class="muted">No incidents yet.</li>';
+      feed.innerHTML = '<li class="muted">No incidents yet. Not yet audited - run a scan to generate events.</li>';
       return;
     }
     feed.innerHTML = "";
@@ -1719,8 +1855,8 @@ async function loadFeed() {
       badge.className = "badge " + String(row.decision).replace("require_approval", "require_approval");
       badge.textContent = row.decision;
       item.appendChild(badge);
-      const when = utcDay(row.created_at) + " " + String(row.created_at || "").slice(11, 19);
-      item.appendChild(document.createTextNode((row.tool_call || "call") + " · " + (row.agent_id || "") + " · " + when));
+      const when = utcDay(row.created_at) + " " + String(row.created_at || "").slice(11, 19); decorateFeedItem(item, badge, row, (row.tool_call || "call") + " · " + (row.agent_id || "") + " · " + when);
+      /* main row text appended by decorateFeedItem above */
       feed.appendChild(item);
     });
   } catch (err) {
@@ -1736,7 +1872,7 @@ function renderLiveFeed(data) {
   if (!feed || isDemoMode()) { return; }
   const rows = (data && data.incidents) || [];
   if (rows.length === 0) {
-    feed.innerHTML = '<li class="muted">No incidents yet.</li>';
+    feed.innerHTML = '<li class="muted">No incidents yet. Not yet audited - run a scan to generate events.</li>';
     return;
   }
   feed.innerHTML = "";
@@ -1746,9 +1882,9 @@ function renderLiveFeed(data) {
     badge.className = "badge " + String(row.decision || "unknown");
     badge.textContent = row.decision || "unknown";
     item.appendChild(badge);
-    const when = String(row.created_at || "").slice(0, 19).replace("T", " ");
+    const when = String(row.created_at || "").slice(0, 19).replace("T", " "); decorateFeedItem(item, badge, row, (row.tool_call || "call") + " · " + (row.agent_id || "") + " · " + when);
     item.appendChild(document.createTextNode(
-      (row.tool_call || "call") + " · " + (row.agent_id || "") + " · " + when
+      "" /* main text appended by decorateFeedItem above */
     ));
     feed.appendChild(item);
   });
@@ -2481,7 +2617,7 @@ async function refresh() {
 
 document.addEventListener("DOMContentLoaded", () => {
   initDashboardLayout();
-  initFeedModeToggle();
+  initFeedModeToggle(); const sampleToggle = document.getElementById("env-pill"); if (sampleToggle) { sampleToggle.addEventListener("click", () => setFeedMode(!isDemoMode())); } syncSampleBadges();
   setFeedMode(false);
   initEnterprisePanel(); const heroFix = document.getElementById("hero-fix-btn"); if (heroFix) { heroFix.addEventListener("click", () => { window.location.href = "/dashboard/threat-lab"; }); }
   initThreatMapControls();

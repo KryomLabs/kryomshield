@@ -32,7 +32,7 @@
   <header class="topbar">
     <div class="brand">
       <span class="logo">KRYOMSHIELD</span>
-      <span class="tagline">The Shield for Every AI Agent</span><span class="workspace">Default workspace</span><span class="env-pill live" id="env-pill">Live</span>
+      <span class="tagline">The Shield for Every AI Agent</span><span class="workspace">Default workspace</span><button class="env-pill live" id="env-pill" type="button" title="Toggle Sample Tenant" aria-pressed="false">Live</button>
     </div>
     <div class="topbar-center"><input id="global-search" class="input" type="search" placeholder="Search agents, playbooks, traces, policies" aria-label="Global search"></div>
     <div class="topbar-right">
@@ -53,6 +53,7 @@
   <section id="hero-strip" class="hero-strip hero-idle" aria-label="Security posture">
     <div class="hero-verdict">
       <span class="hero-label">Security Posture</span>
+      <span class="badge simulated hidden" id="hero-sample-badge">Sample</span>
       <span class="hero-score honest" id="hero-score">Not yet audited</span>
       <span class="hero-verdict-name" id="hero-verdict">Not yet audited</span>
       <span class="hero-delta" id="hero-delta">First audit pending</span>
@@ -90,7 +91,7 @@
     <div class="card kpi dashboard-card compact" id="kpi-protected-panel" data-card-id="kpi-protected-panel" data-default-span="3">
       <div class="card-header drag-handle" data-drag-handle title="Drag to reorder">
         <span class="card-icon" aria-hidden="true">P</span>
-        <span class="kpi-label">Total Scans</span><!-- Phase 1: renamed from "Protected Agents"; value is scan total -->
+        <span class="kpi-label">Total Scans</span><span class="badge simulated hidden" id="kpi-scans-sample">Sample</span><!-- Phase 1: renamed from "Protected Agents"; value is scan total -->
         <span class="resize-hint">Resize</span>
         <button class="collapse-btn" type="button" aria-label="Collapse Total Scans" aria-expanded="true">−</button>
       </div>
@@ -101,7 +102,7 @@
     <div class="card kpi dashboard-card compact" id="kpi-threats-panel" data-card-id="kpi-threats-panel" data-default-span="3">
       <div class="card-header drag-handle" data-drag-handle title="Drag to reorder">
         <span class="card-icon" aria-hidden="true">T</span>
-        <span class="kpi-label">Threats Blocked Today</span>
+        <span class="kpi-label">Threats Blocked Today</span><span class="badge simulated hidden" id="kpi-threats-sample">Sample</span>
         <span class="resize-hint">Resize</span>
         <button class="collapse-btn" type="button" aria-label="Collapse Threats Blocked" aria-expanded="true">−</button>
       </div>
@@ -112,7 +113,7 @@
     <div class="card kpi dashboard-card compact" id="kpi-risk-panel" data-card-id="kpi-risk-panel" data-default-span="3">
       <div class="card-header drag-handle" data-drag-handle title="Drag to reorder">
         <span class="card-icon" aria-hidden="true">R</span>
-        <span class="kpi-label">Avg Risk</span>
+        <span class="kpi-label">Avg Risk</span><span class="badge simulated hidden" id="kpi-risk-sample">Sample</span>
         <span class="resize-hint">Resize</span>
         <button class="collapse-btn" type="button" aria-label="Collapse Avg Risk" aria-expanded="true">−</button>
       </div>
@@ -123,7 +124,7 @@
     <div class="card kpi dashboard-card compact" id="kpi-uptime-panel" data-card-id="kpi-uptime-panel" data-default-span="3">
       <div class="card-header drag-handle" data-drag-handle title="Drag to reorder">
         <span class="card-icon" aria-hidden="true">U</span>
-        <span class="kpi-label">Provider Health</span>
+        <span class="kpi-label">Provider Health</span><span class="badge simulated hidden" id="kpi-uptime-sample">Sample</span>
         <span class="resize-hint">Resize</span>
         <button class="collapse-btn" type="button" aria-label="Collapse Provider Uptime" aria-expanded="true">−</button>
       </div>
@@ -142,7 +143,7 @@
       <div class="resize-handle" data-resize-handle title="Drag to resize" aria-hidden="true"></div>
     </div>
 
-    <div class="card dashboard-card" id="threat-map-panel" data-card-id="threat-map-panel" data-default-span="6">
+    <div class="card dashboard-card compact" id="threat-map-panel" data-card-id="threat-map-panel" data-default-span="8">
       <div class="card-header drag-handle" data-drag-handle title="Drag to reorder">
         <span class="card-icon" aria-hidden="true">M</span>
         <h2>Real-time Threat Map</h2>
@@ -164,6 +165,7 @@
             <button id="threat-map-fullscreen" type="button">Fullscreen</button>
           </div>
           <div class="map-topbar" id="threat-map-topbar">
+            <span class="badge simulated hidden" id="map-sample-badge">Sample</span>
             <select id="threat-map-layer" aria-label="Map layer">
               <option value="map">Map</option>
               <option value="satellite">Satellite</option>
@@ -223,10 +225,11 @@
       <div class="resize-handle" data-resize-handle title="Drag to resize" aria-hidden="true"></div>
     </div>
 
-    <div class="card dashboard-card" id="incident-feed-panel" data-card-id="incident-feed-panel" data-default-span="6">
+    <div class="card dashboard-card compact" id="incident-feed-panel" data-card-id="incident-feed-panel" data-default-span="4">
       <div class="card-header drag-handle" data-drag-handle title="Drag to reorder">
         <span class="card-icon" aria-hidden="true">I</span>
         <h2>Live Incident Feed</h2>
+        <span class="badge simulated hidden" id="feed-sample-badge">Sample</span>
         <span class="resize-hint">Resize</span>
         <button class="collapse-btn" type="button" aria-label="Collapse Live Incident Feed" aria-expanded="true">−</button>
       </div>
