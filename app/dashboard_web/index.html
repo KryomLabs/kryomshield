@@ -10,9 +10,9 @@
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer></script>
   <script src="/dashboard/app.js" defer></script>
 </head>
-<body>
+<body class="layout-locked">
   <aside id="dashboard-sidebar" class="sidebar" aria-label="Dashboard navigation">
-    <div class="sidebar-brand"><span class="sidebar-logo">K</span><span>KRYOMSHIELD</span></div>
+    <div class="sidebar-brand"><span class="sidebar-logo">K</span><span>KRYOMSHIELD</span><button class="ghost sidebar-close" id="sidebar-close" type="button" aria-label="Close navigation">×</button></div>
     <nav class="sidebar-nav">
       <a href="#dashboard-grid">Dashboard</a>
       <a href="#agents-panel">My Agents</a>
@@ -25,28 +25,52 @@
       <a href="#compliance-panel">Compliance</a>
       <a href="#agent-risk-panel">Agent Risk vs Trust Score</a>
       <a href="#enterprise-panel">Enterprise</a>
+      <a id="threat-lab-btn" class="sidebar-threatlab" href="/dashboard/threat-lab">Threat Lab</a>
     </nav>
     <span class="chip sidebar-chip">Shield Active</span>
   </aside>
-  <header class="topbar">
+  <header class="topbar" id="dashboard-topbar">
+    <button id="sidebar-toggle" type="button" class="ghost" aria-label="Open navigation" aria-expanded="false" aria-controls="dashboard-sidebar">☰</button>
     <div class="brand">
       <span class="logo">KRYOMSHIELD</span>
-      <span class="tagline">The Shield for Every AI Agent</span>
+      <span class="tagline">The Shield for Every AI Agent</span><span class="workspace">Default workspace</span><button class="env-pill live" id="env-pill" type="button" title="Toggle Sample Tenant" aria-pressed="false">Live</button>
     </div>
+    <div class="topbar-center"><input id="global-search" class="input" type="search" placeholder="Search agents, playbooks, traces, policies" aria-label="Global search"></div>
     <div class="topbar-right">
+      <span class="verdict-chip verdict-idle" id="verdict-chip">Not yet audited</span>
       <span class="live-badge"><span class="pulse"></span>LIVE</span>
       <div class="score-box">
         <span class="score-label">Global Security Score</span>
-        <span class="score-value" id="global-score">--</span>
+        <span class="score-value" id="global-score">--</span><span class="score-sub">Based on scans + audit</span>
       </div>
-      <button id="lock-layout-btn" type="button" class="ghost btn btn-ghost" aria-pressed="false">Lock Layout</button>
-      <button id="reset-layout-btn" type="button" class="ghost btn btn-ghost">Reset Layout</button>
+      <div class="view-menu"><button id="view-menu-btn" type="button" class="ghost btn btn-ghost" aria-haspopup="true" aria-expanded="false">View</button><div id="view-menu-dropdown" class="view-dropdown hidden"><button id="lock-layout-btn" type="button" class="ghost btn btn-ghost" aria-pressed="true">Lock Layout</button>
+      <button id="reset-layout-btn" type="button" class="ghost btn btn-ghost">Reset Layout</button></div></div>
       <button id="connect-app-btn" type="button">+ Connect App</button>
-      <button id="threat-lab-btn" type="button" onclick="window.location.href='/dashboard/threat-lab'">Threat Lab</button>
-      <button id="settings-btn" type="button">Settings</button>
+      <!-- Threat Lab moved to sidebar (Phase 2A) -->
+      <button id="settings-btn" type="button" aria-label="Settings" title="Settings">⚙</button>
     </div>
   </header>
 
+  <section id="hero-strip" class="hero-strip hero-idle" aria-label="Security posture">
+    <div class="hero-verdict">
+      <span class="hero-label">Security Posture</span>
+      <span class="badge simulated hidden" id="hero-sample-badge">Sample</span>
+      <span class="hero-score honest" id="hero-score">Not yet audited</span>
+      <span class="hero-verdict-name" id="hero-verdict">Not yet audited</span>
+      <span class="hero-delta" id="hero-delta">First audit pending</span>
+    </div>
+    <div class="hero-counts">
+      <div class="hero-count"><span class="hero-count-label">Failing playbooks</span><span class="hero-value honest" id="hero-fails">Not yet audited</span></div>
+      <div class="hero-count"><span class="hero-count-label">Blocked calls today</span><span class="hero-value" id="hero-blocked">0</span></div>
+      <div class="hero-count"><span class="hero-count-label">Agents at risk</span><span class="hero-value honest" id="hero-atrisk">Not yet audited</span></div>
+    </div>
+    <div class="hero-worst">
+      <span class="hero-label">Worst attack</span>
+      <strong class="hero-worst-title" id="hero-worst-title">No failures recorded</strong>
+      <span class="hero-worst-loss" id="hero-worst-loss">No losses recorded</span>
+      <button class="btn btn-green hero-fix" id="hero-fix-btn" type="button">Fix in Threat Lab</button>
+    </div>
+  </section>
   <main id="dashboard-grid" class="dashboard-grid">
     <section class="card dashboard-card" id="agents-panel" data-card-id="agents-panel" data-default-span="12" aria-label="Connected apps">
       <div class="card-header drag-handle" data-drag-handle title="Drag to reorder">
@@ -56,59 +80,79 @@
         <button class="collapse-btn" type="button" aria-label="Collapse My Agents" aria-expanded="true">−</button>
       </div>
       <div class="card-body">
+        <div class="agents-toolbar"><input id="agents-search" class="input" type="search" placeholder="Search agents or endpoints" aria-label="Search agents"><select id="agents-status-filter" aria-label="Filter by status"><option value="">All statuses</option></select></div>
         <table id="agents-table">
-          <thead><tr><th>Agent Name</th><th>Endpoint</th><th>Status</th><th>Last Risk</th><th>Last Scan</th><th>Actions</th></tr></thead>
-          <tbody><tr><td colspan="6" class="muted">No agents yet - Connect your first app.</td></tr></tbody>
+          <thead><tr><th>Agent</th><th>Endpoint</th><th>Status</th><th>Risk</th><th>Trust</th><th>Last scan</th><th>Actions</th></tr></thead>
+          <tbody><tr><td colspan="7" class="muted">No agents yet in registry - Connect your first app.<br>1. Connect first app · 2. Test · 3. Scan. <button type="button" class="btn-small" onclick="setFeedMode(true)">Explore Sample</button></td></tr></tbody>
         </table>
         <p class="caption" id="agents-caption">Connect an app to scan it directly from the dashboard.</p>
       </div>
       <div class="resize-handle" data-resize-handle title="Drag to resize" aria-hidden="true"></div>
     </section>
 
-    <div class="card kpi dashboard-card" id="kpi-protected-panel" data-card-id="kpi-protected-panel" data-default-span="3">
+    <div class="card kpi dashboard-card compact" id="kpi-protected-panel" data-card-id="kpi-protected-panel" data-default-span="3">
       <div class="card-header drag-handle" data-drag-handle title="Drag to reorder">
         <span class="card-icon" aria-hidden="true">P</span>
-        <span class="kpi-label">Protected Agents</span>
+        <span class="kpi-label">Total Scans</span><span class="badge simulated hidden" id="kpi-scans-sample">Sample</span><!-- Phase 1: renamed from "Protected Agents"; value is scan total -->
         <span class="resize-hint">Resize</span>
-        <button class="collapse-btn" type="button" aria-label="Collapse Protected Agents" aria-expanded="true">−</button>
+        <button class="collapse-btn" type="button" aria-label="Collapse Total Scans" aria-expanded="true">−</button>
       </div>
-      <div class="card-body"><span class="kpi-value" id="kpi-agents">--</span></div>
+      <div class="card-body"><span class="kpi-value" id="kpi-agents">--</span><span class="kpi-sub kpi-source">Based on scans</span><span class="kpi-sub kpi-delta" id="kpi-scans-sub"></span><canvas class="spark" id="spark-scans" width="120" height="28" aria-hidden="true"></canvas></div>
       <div class="resize-handle" data-resize-handle title="Drag to resize" aria-hidden="true"></div>
     </div>
 
-    <div class="card kpi dashboard-card" id="kpi-threats-panel" data-card-id="kpi-threats-panel" data-default-span="3">
+    <div class="card kpi dashboard-card compact" id="kpi-threats-panel" data-card-id="kpi-threats-panel" data-default-span="3">
       <div class="card-header drag-handle" data-drag-handle title="Drag to reorder">
         <span class="card-icon" aria-hidden="true">T</span>
-        <span class="kpi-label">Threats Blocked</span>
+        <span class="kpi-label">Threats Blocked Today</span><span class="badge simulated hidden" id="kpi-threats-sample">Sample</span>
         <span class="resize-hint">Resize</span>
         <button class="collapse-btn" type="button" aria-label="Collapse Threats Blocked" aria-expanded="true">−</button>
       </div>
-      <div class="card-body"><span class="kpi-value" id="kpi-blocked">--</span></div>
+      <div class="card-body"><span class="kpi-value" id="kpi-blocked">--</span><span class="kpi-sub kpi-source">Based on gateway + audit</span><span class="kpi-sub kpi-delta" id="kpi-blocked-sub"></span></div>
       <div class="resize-handle" data-resize-handle title="Drag to resize" aria-hidden="true"></div>
     </div>
 
-    <div class="card kpi dashboard-card" id="kpi-risk-panel" data-card-id="kpi-risk-panel" data-default-span="3">
+    <div class="card kpi dashboard-card compact" id="kpi-risk-panel" data-card-id="kpi-risk-panel" data-default-span="3">
       <div class="card-header drag-handle" data-drag-handle title="Drag to reorder">
         <span class="card-icon" aria-hidden="true">R</span>
-        <span class="kpi-label">Avg Risk</span>
+        <span class="kpi-label">Avg Risk</span><span class="badge simulated hidden" id="kpi-risk-sample">Sample</span>
         <span class="resize-hint">Resize</span>
         <button class="collapse-btn" type="button" aria-label="Collapse Avg Risk" aria-expanded="true">−</button>
       </div>
-      <div class="card-body"><span class="kpi-value" id="kpi-risk">--</span><span class="kpi-sub" id="kpi-risk-band"></span></div>
+      <div class="card-body"><span class="kpi-value" id="kpi-risk">--</span><span class="kpi-sub" id="kpi-risk-band"></span><span class="kpi-sub kpi-source">Based on scans</span><span class="kpi-sub kpi-delta" id="kpi-risk-sub"></span><canvas class="spark" id="spark-risk" width="120" height="28" aria-hidden="true"></canvas></div>
       <div class="resize-handle" data-resize-handle title="Drag to resize" aria-hidden="true"></div>
     </div>
 
-    <div class="card kpi dashboard-card" id="kpi-uptime-panel" data-card-id="kpi-uptime-panel" data-default-span="3">
+    <div class="card kpi dashboard-card compact" id="kpi-uptime-panel" data-card-id="kpi-uptime-panel" data-default-span="3">
       <div class="card-header drag-handle" data-drag-handle title="Drag to reorder">
         <span class="card-icon" aria-hidden="true">U</span>
-        <span class="kpi-label">Provider Uptime</span>
+        <span class="kpi-label">Provider Health</span><span class="badge simulated hidden" id="kpi-uptime-sample">Sample</span>
         <span class="resize-hint">Resize</span>
         <button class="collapse-btn" type="button" aria-label="Collapse Provider Uptime" aria-expanded="true">−</button>
       </div>
-      <div class="card-body"><span class="kpi-value" id="kpi-uptime">--</span></div>
+      <div class="card-body"><span class="kpi-value" id="kpi-uptime">--</span><span class="kpi-sub kpi-source">Based on provider health</span><span class="kpi-sub kpi-delta" id="kpi-uptime-sub"></span></div>
       <div class="resize-handle" data-resize-handle title="Drag to resize" aria-hidden="true"></div>
     </div>
 
+    <div class="card dashboard-card" id="monitor-panel" data-card-id="monitor-panel" data-default-span="12">
+      <div class="card-header drag-handle" data-drag-handle title="Drag to reorder">
+        <span class="card-icon" aria-hidden="true"></span>
+        <h2>Continuous Monitor</h2>
+        <span class="badge simulated hidden" id="monitor-sample-badge">Sample</span>
+        <span class="resize-hint">Resize</span>
+        <button class="collapse-btn" type="button" aria-label="Collapse Continuous Monitor" aria-expanded="true">−</button>
+      </div>
+      <div class="card-body">
+        <div class="monitor-row"><button id="monitor-toggle" type="button" class="btn btn-green">Turn ON</button><span id="monitor-state" class="muted">Monitor is OFF</span><span id="monitor-upgrade" class="badge upgrade hidden">Upgrade to Enterprise</span></div>
+        <div class="monitor-grid">
+          <div class="monitor-stat"><span>Last check</span><strong id="monitor-last">Never measured</strong></div>
+          <div class="monitor-stat"><span>Next check in</span><strong id="monitor-next">Monitor is OFF</strong></div>
+          <div class="monitor-stat"><span>Agents watched</span><strong id="monitor-agents">0</strong></div>
+          <div class="monitor-stat"><span>New issues</span><strong id="monitor-issues">0</strong></div>
+        </div>
+      </div>
+      <div class="resize-handle" data-resize-handle title="Drag to resize" aria-hidden="true"></div>
+    </div>
     <div class="card dashboard-card" id="layers-panel" data-card-id="layers-panel" data-default-span="3">
       <div class="card-header drag-handle" data-drag-handle title="Drag to reorder">
         <span class="card-icon" aria-hidden="true">7</span>
@@ -117,10 +161,11 @@
         <button class="collapse-btn" type="button" aria-label="Collapse 7-Layer Defense" aria-expanded="true">−</button>
       </div>
       <div class="card-body"><ul id="layers-list"><li class="muted">Loading…</li></ul></div>
+      <div id="layers-popover" class="popover hidden" role="dialog" aria-label="Layer details"></div>
       <div class="resize-handle" data-resize-handle title="Drag to resize" aria-hidden="true"></div>
     </div>
 
-    <div class="card dashboard-card" id="threat-map-panel" data-card-id="threat-map-panel" data-default-span="6">
+    <div class="card dashboard-card compact" id="threat-map-panel" data-card-id="threat-map-panel" data-default-span="8">
       <div class="card-header drag-handle" data-drag-handle title="Drag to reorder">
         <span class="card-icon" aria-hidden="true">M</span>
         <h2>Real-time Threat Map</h2>
@@ -142,6 +187,7 @@
             <button id="threat-map-fullscreen" type="button">Fullscreen</button>
           </div>
           <div class="map-topbar" id="threat-map-topbar">
+            <span class="badge simulated hidden" id="map-sample-badge">Sample</span>
             <select id="threat-map-layer" aria-label="Map layer">
               <option value="map">Map</option>
               <option value="satellite">Satellite</option>
@@ -201,10 +247,11 @@
       <div class="resize-handle" data-resize-handle title="Drag to resize" aria-hidden="true"></div>
     </div>
 
-    <div class="card dashboard-card" id="incident-feed-panel" data-card-id="incident-feed-panel" data-default-span="6">
+    <div class="card dashboard-card compact" id="incident-feed-panel" data-card-id="incident-feed-panel" data-default-span="4">
       <div class="card-header drag-handle" data-drag-handle title="Drag to reorder">
         <span class="card-icon" aria-hidden="true">I</span>
         <h2>Live Incident Feed</h2>
+        <span class="badge simulated hidden" id="feed-sample-badge">Sample</span>
         <span class="resize-hint">Resize</span>
         <button class="collapse-btn" type="button" aria-label="Collapse Live Incident Feed" aria-expanded="true">−</button>
       </div>
@@ -215,12 +262,12 @@
     <div class="card dashboard-card" id="trend-panel" data-card-id="trend-panel" data-default-span="8">
       <div class="card-header drag-handle" data-drag-handle title="Drag to reorder">
         <span class="card-icon" aria-hidden="true">30</span>
-        <h2>Attacks Blocked 30-Day Trend</h2>
+        <h2>Attacks Passed 30-Day Trend</h2><!-- Phase 1: renamed from "Attacks Blocked 30-Day Trend"; counts passed results -->
         <span class="resize-hint">Resize</span>
-        <button class="collapse-btn" type="button" aria-label="Collapse Attacks Blocked Trend" aria-expanded="true">−</button>
+        <button class="collapse-btn" type="button" aria-label="Collapse Attacks Passed Trend" aria-expanded="true">−</button>
       </div>
       <div class="card-body">
-        <canvas id="trend-chart" height="120"></canvas>
+        <canvas id="trend-chart" height="120"></canvas><p class="caption">Counts passed results per day from scans.</p>
         <div id="trend-fallback"></div>
       </div>
       <div class="resize-handle" data-resize-handle title="Drag to resize" aria-hidden="true"></div>
@@ -235,11 +282,11 @@
       </div>
       <div class="card-body">
         <div class="compliance-cards">
-          <div class="compliance-card"><span>SOC2</span><strong id="comp-soc2">--</strong></div>
-          <div class="compliance-card"><span>ISO 27001</span><strong id="comp-iso">--</strong></div>
-          <div class="compliance-card"><span>GDPR</span><strong id="comp-gdpr">--</strong></div>
+          <div class="compliance-card"><span>SOC2</span><span class="badge self-assessed">Self-assessed</span><strong id="comp-soc2">Not yet audited</strong></div>
+          <div class="compliance-card"><span>ISO 27001</span><span class="badge self-assessed">Self-assessed</span><strong id="comp-iso">Not yet audited</strong></div>
+          <div class="compliance-card"><span>GDPR</span><span class="badge self-assessed">Self-assessed</span><strong id="comp-gdpr">Not yet audited</strong></div>
         </div>
-        <p class="caption">SOC2: evidence + OWASP + NIST · ISO: audit + policy + evidence · GDPR: leak-free</p>
+        <p class="caption">SOC2: evidence + OWASP + NIST · ISO: audit + policy + evidence · GDPR: leak-free</p><p class="caption">Twin evidence only, not external audit.</p>
       </div>
       <div class="resize-handle" data-resize-handle title="Drag to resize" aria-hidden="true"></div>
     </div>
@@ -261,6 +308,7 @@
           </div>
           <p class="tier-price" id="enterprise-price">Rs 10 L · one-time</p>
           <ul class="tier-deliverables" id="enterprise-deliverables"></ul>
+          <ul class="tier-features" id="enterprise-features"></ul>
         </div>
         <div class="enterprise-block">
           <h3>ROI Calculator</h3>
@@ -290,7 +338,7 @@
       <div class="card-header drag-handle" data-drag-handle title="Drag to reorder">
         <span class="card-icon" aria-hidden="true">R</span>
         <h2>Runtime Live</h2>
-        <span class="badge simulated">[SIMULATED - DEMO]</span>
+        <span class="badge simulated">Sample · Simulated</span><!-- legacy label "[SIMULATED - DEMO]" retired in Phase 1; see Sample badge -->
         <span class="resize-hint">Drag header · Resize corner</span>
         <button class="collapse-btn" type="button" aria-label="Collapse Runtime Live" aria-expanded="true">−</button>
       </div>
@@ -329,13 +377,26 @@
           <thead><tr><th>Event</th><th>Tool</th><th>Verdict</th><th>Reason</th></tr></thead>
           <tbody id="runtime-events-rows"><tr><td colspan="4" class="muted">No runtime calls yet.</td></tr></tbody>
         </table>
-        <p class="caption">Kill-switch: <span id="runtime-kill-status">ACTIVE</span> · Score: <span id="runtime-score">--</span> · Manifest: <span id="runtime-manifest-hash" class="mono">--</span></p>
+        <p class="caption">Kill-switch: <span id="runtime-kill-status">ACTIVE</span> · Score: <span id="runtime-score">Not yet audited</span> · Manifest: <span id="runtime-manifest-hash" class="mono">Not recorded</span></p>
         <p class="caption">Twin-only sandbox. Every execution is simulated; nothing touches production.</p>
       </div>
       <div class="resize-handle" data-resize-handle title="Drag to resize" aria-hidden="true"></div>
     </div>
   </main>
 
+  <div id="agent-drawer" class="drawer hidden" role="dialog" aria-label="Agent details">
+    <div class="drawer-box">
+      <div class="drawer-header"><h2 id="agent-drawer-title">Agent</h2><button id="agent-drawer-close" type="button" aria-label="Close agent details">×</button></div>
+      <div id="agent-drawer-body"></div>
+    </div>
+  </div>
+  <div id="delete-confirm-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="delete-confirm-title">
+    <div class="modal-box">
+      <h2 id="delete-confirm-title">Delete agent?</h2>
+      <p id="delete-confirm-text"></p>
+      <div class="modal-actions"><button id="delete-confirm-no" type="button" class="btn btn-ghost">Cancel</button><button id="delete-confirm-yes" type="button" class="btn btn-danger">Delete</button></div>
+    </div>
+  </div>
   <div id="settings-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
     <div class="modal-box draggable-modal">
       <div class="modal-header" data-modal-drag-handle title="Drag to move">

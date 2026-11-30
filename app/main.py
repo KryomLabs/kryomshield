@@ -31,7 +31,7 @@ from fastapi.responses import (
 )
 from pydantic import BaseModel, Field
 
-from app import database, mcp_api, runtime_api, security, settings
+from app import database, mcp_api, monitor, runtime_api, security, settings, tiers
 from app import threat_lab_page
 from app.auth import require_dashboard_key
 from app.agents import connector as agents_connector
@@ -2337,6 +2337,16 @@ def scan_agent_adaptive(agent_id: int = Path(ge=1)) -> AgentScanResponse:
     """Run an adaptive red-team scan against one connected app."""
     return _run_agent_scan(agent_id, adaptive=True)
 
+
+# Continuous Monitor API (agent light scans on a schedule): same auth.
+app.include_router(
+    monitor.router, dependencies=[Depends(require_dashboard_key)]
+)
+
+# Pricing tiers + feature flags (read-only backend config): same auth.
+app.include_router(
+    tiers.router, dependencies=[Depends(require_dashboard_key)]
+)
 
 # Runtime core API (twin-only, simulated): same dashboard-key auth as the
 # other dashboard data routes (KRYOMSHIELD_API_KEY / loopback fallback).
