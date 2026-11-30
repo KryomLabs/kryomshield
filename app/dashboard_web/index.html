@@ -12,7 +12,7 @@
 </head>
 <body class="layout-locked">
   <aside id="dashboard-sidebar" class="sidebar" aria-label="Dashboard navigation">
-    <div class="sidebar-brand"><span class="sidebar-logo">K</span><span>KRYOMSHIELD</span></div>
+    <div class="sidebar-brand"><span class="sidebar-logo">K</span><span>KRYOMSHIELD</span><button class="ghost sidebar-close" id="sidebar-close" type="button" aria-label="Close navigation">×</button></div>
     <nav class="sidebar-nav">
       <a href="#dashboard-grid">Dashboard</a>
       <a href="#agents-panel">My Agents</a>
@@ -29,7 +29,8 @@
     </nav>
     <span class="chip sidebar-chip">Shield Active</span>
   </aside>
-  <header class="topbar">
+  <header class="topbar" id="dashboard-topbar">
+    <button id="sidebar-toggle" type="button" class="ghost" aria-label="Open navigation" aria-expanded="false" aria-controls="dashboard-sidebar">☰</button>
     <div class="brand">
       <span class="logo">KRYOMSHIELD</span>
       <span class="tagline">The Shield for Every AI Agent</span><span class="workspace">Default workspace</span><button class="env-pill live" id="env-pill" type="button" title="Toggle Sample Tenant" aria-pressed="false">Live</button>

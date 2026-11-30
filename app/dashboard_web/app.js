@@ -435,6 +435,47 @@ async function loadUptime() {
   }
 }
 
+function initSidebarNav() {
+  const sidebar = document.getElementById("dashboard-sidebar");
+  const toggle = document.getElementById("sidebar-toggle");
+  const closeBtn = document.getElementById("sidebar-close");
+  if (toggle && sidebar) {
+    toggle.addEventListener("click", () => {
+      const open = sidebar.classList.toggle("open");
+      toggle.setAttribute("aria-expanded", open ? "true" : "false");
+    });
+  }
+  if (closeBtn && sidebar) {
+    closeBtn.addEventListener("click", () => {
+      sidebar.classList.remove("open");
+      if (toggle) {
+        toggle.setAttribute("aria-expanded", "false");
+      }
+    });
+  }
+  const links = Array.from(document.querySelectorAll(".sidebar-nav a"));
+  links.forEach((link) => link.addEventListener("click", () => {
+    if (sidebar) {
+      sidebar.classList.remove("open");
+    }
+    if (toggle) {
+      toggle.setAttribute("aria-expanded", "false");
+    }
+  }));
+  const hashLinks = links.filter((link) => (link.getAttribute("href") || "").charAt(0) === "#");
+  if (!hashLinks.length || typeof IntersectionObserver === "undefined") {
+    return;
+  }
+  const targets = hashLinks.map((link) => document.querySelector(link.getAttribute("href"))).filter((node) => node);
+  const spy = new IntersectionObserver((entries) => {
+    entries.forEach((entry) => {
+      if (entry.isIntersecting) {
+        hashLinks.forEach((link) => link.classList.toggle("active", link.getAttribute("href") === "#" + entry.target.id));
+      }
+    });
+  }, { rootMargin: "-40% 0px -55% 0px" });
+  targets.forEach((target) => spy.observe(target));
+}
 function pairLayersStrip() {
   const kpiEnd = document.getElementById("kpi-uptime-panel");
   const layers = document.getElementById("layers-panel");
@@ -2867,7 +2908,7 @@ document.addEventListener("DOMContentLoaded", () => {
   initEnterprisePanel(); const heroFix = document.getElementById("hero-fix-btn"); if (heroFix) { heroFix.addEventListener("click", () => { window.location.href = "/dashboard/threat-lab"; }); } initAgentDrawer(); initAgentsFilter(); initDeleteConfirm(); initLayersPopover();
   initThreatMapControls();
   initDraggableModals();
-  initSettingsModal();
+  initSettingsModal(); initSidebarNav();
   initConnectModal();
   refresh();
   loadFeed();
