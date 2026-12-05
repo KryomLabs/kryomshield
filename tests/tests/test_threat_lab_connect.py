@@ -13,7 +13,6 @@ from app.main import app
 from app.threat_lab_page import (
     QUICK_DEMO_PLAYBOOKS,
     register_routes,
-    render_threat_lab_page,
     run_quick_demo,
 )
 
@@ -21,7 +20,6 @@ client = TestClient(app)
 
 
 def test_page_module_imports() -> None:
-    assert callable(render_threat_lab_page)
     assert callable(register_routes)
     assert callable(run_quick_demo)
     assert QUICK_DEMO_PLAYBOOKS == [
@@ -33,11 +31,14 @@ def test_page_module_imports() -> None:
     ]
 
 
-def test_render_without_audit() -> None:
-    html = render_threat_lab_page()
+def test_console_view_has_audit_form() -> None:
+    """Classic page retired: the console #/threat-lab view owns the form."""
+    view = Path("app/dashboard_web/console-views-redteam.js").read_text(
+        encoding="utf-8"
+    )
     for needle in (
-        "KryomShield Advanced Threat Lab",
-        "Twin pe attack, production pe nahi",
+        'Views["threat-lab"]',
+        "Advanced Threat Lab",
         "Only twin, authorized testing only",
         "Sample Vulnerable Twin (audit_config_sample.json)",
         "Paste Twin Config JSON",
@@ -46,26 +47,30 @@ def test_render_without_audit() -> None:
         'value="50000"',
         "Quick Demo (5 playbooks)",
         "Full Audit (73 playbooks)",
-        "/dashboard/style.css",
+        "Full Audit Expanded (500+ playbooks)",
+        "/api/threat-lab/run",
     ):
-        assert needle in html
-    assert "Traceback" not in html
+        assert needle in view, needle
+    assert "Traceback" not in view
 
 
-def test_render_with_audit(tmp_path: Path) -> None:
+def test_console_result_sections_from_real_backend(tmp_path: Path) -> None:
+    """Full result sections (worst/fix/graph/replay/cert) via new API."""
+    from app.threat_lab_page import summarize_audit_full
+
     audit = run_quick_demo(output_dir=str(tmp_path / "audit"))
-    html = render_threat_lab_page(audit, "tl-demo123")
-    assert str(audit["score"]) in html
-    assert str(audit["level"]) in html
-    assert "Worst Attack" in html
-    assert "Fix Kit (copy-paste ready)" in html
-    assert "prompt_patch" in html
-    assert "Chain Graph" in html
-    assert "flowchart TD" in html
-    assert "Replay:" in html
-    assert "Certificate" in html
-    assert "tl-demo123/download?file=json" in html
-    assert "Traceback" not in html
+    full = summarize_audit_full(audit)
+    assert full["score"] == audit["score"]
+    assert full["level"] == audit["level"]
+    detail = full["worst_detail"]
+    assert detail is not None
+    assert detail["playbook_id"]
+    assert "mermaid" in detail and "flowchart TD" in detail["mermaid"]
+    assert detail["fix"] is not None
+    assert "prompt_patch" in (detail["fix"] or {})
+    assert "chain_graph" in detail
+    assert "re_attack" in detail
+    assert "certificate_markdown" in full and full["certificate_markdown"]
 
 
 def test_quick_demo_shapes(tmp_path: Path) -> None:
@@ -126,17 +131,19 @@ def test_no_duplicate_routes() -> None:
 
 
 def test_existing_routes_intact() -> None:
-    response = client.get("/dashboard")
-    assert response.status_code == 200
-    assert "My Agents" in response.text
+    response = client.get("/dashboard", follow_redirects=False)
+    assert response.status_code == 302
+    assert response.headers["location"] == "/dashboard/console"
     assert client.get("/dashboard/layers").status_code == 200
 
 
 def test_page_route() -> None:
-    response = client.get("/dashboard/threat-lab")
-    assert response.status_code == 200
-    assert "KryomShield Advanced Threat Lab" in response.text
-    assert "Only twin, authorized testing only" in response.text
+    direct = TestClient(app, follow_redirects=False)
+    response = direct.get("/dashboard/threat-lab")
+    assert response.status_code == 302
+    assert (
+        response.headers["location"] == "/dashboard/console#/threat-lab"
+    )
 
 
 def test_api_run_status_result_download() -> None:
@@ -165,10 +172,13 @@ def test_api_run_status_result_download() -> None:
     assert bad.status_code == 400
 
 
-def test_nav_link_present_once() -> None:
-    html = client.get("/dashboard").text
-    assert html.count("/dashboard/threat-lab") == 1
-    assert html.count("threat-lab-btn") == 1
+def test_console_links_threat_lab() -> None:
+    """Console sidebar footer links the in-console Threat Lab view."""
+    shell = client.get("/dashboard/console-ui.js").text
+    assert "#/threat-lab" in shell
+    assert "/dashboard/threat-lab" not in shell
+    direct = TestClient(app, follow_redirects=False)
+    assert direct.get("/dashboard/threat-lab").status_code == 302
 
 
 def test_custom_twin_dict_run(tmp_path: Path) -> None:
