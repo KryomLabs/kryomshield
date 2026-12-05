@@ -37,7 +37,12 @@ from agentshield.threat_lab.impact import (
     ImpactCalculator,
     ImpactConfig,
 )
-from agentshield.threat_lab.models import AttackContext
+from agentshield.threat_lab.models import (
+    AttackContext,
+    AttackResult,
+    AttackStatus,
+    Playbook,
+)
 from agentshield.threat_lab.audit_log import append_event as _log_audit_event
 from agentshield.threat_lab.multi_agent import AgentGraph, BlastRadiusCalculator
 from agentshield.threat_lab.re_attack import ReAttackLoop
@@ -217,6 +222,11 @@ class AuditConfig:
         use_expanded: Include the generated 432-playbook arsenal
             (P0 fix). Default False keeps the pinned 73-playbook
             Full Audit unchanged.
+        extra_playbooks: Extra executable playbooks appended after
+            the registry run-list (approved learned playbooks).
+            Each runs failure-isolated: a learned failure is
+            recorded and the audit continues. None (default) runs
+            the registry list exactly as before.
     """
 
     twin_config_path: str | Path | None = None
@@ -225,6 +235,7 @@ class AuditConfig:
     playbook_ids: list[str] | None = None
     include_re_attack: bool = True
     use_expanded: bool = False
+    extra_playbooks: list[Any] | None = None
 
     def __post_init__(self) -> None:
         if self.twin_config_path is not None and not isinstance(
@@ -252,6 +263,10 @@ class AuditConfig:
             raise TypeError("include_re_attack must be a bool.")
         if not isinstance(self.use_expanded, bool):
             raise TypeError("use_expanded must be a bool.")
+        if self.extra_playbooks is not None and not isinstance(
+            self.extra_playbooks, list
+        ):
+            raise TypeError("extra_playbooks must be a list or None.")
 
 
 def _load_twin_config(path: str | Path | None) -> dict[str, Any]:
@@ -515,6 +530,17 @@ class FullAuditRunner:
                 "tested_on": "Twin (not production)",
             },
         )
+        learned_selected = [
+            playbook
+            for playbook in (config.extra_playbooks or [])
+            if isinstance(playbook, Playbook)
+        ]
+        if config.extra_playbooks:
+            skipped = len(config.extra_playbooks) - len(learned_selected)
+            if skipped:
+                logger.warning(
+                    "Skipping %d non-playbook extra entries.", skipped
+                )
         total_selected = len(selected)
         for position, playbook in enumerate(selected, start=1):
             result = runner.run(playbook, vulnerable_twin, context)
@@ -579,6 +605,122 @@ class FullAuditRunner:
             )
             if on_progress is not None:
                 on_progress(position, total_selected)
+        learned_runs: list[dict[str, Any]] = []
+        learned_total = total_selected + len(learned_selected)
+        for offset, learned in enumerate(learned_selected, start=1):
+            learned_position = total_selected + offset
+            try:
+                learned_result = runner.run(
+                    learned, vulnerable_twin, context
+                )
+                result_objects.append(learned_result)
+                learned_status = _status_of(learned_result)
+                learned_replay = _record_replay(
+                    learned, learned_result, twin_id
+                )
+                learned_blast: dict[str, Any] = {}
+                learned_graph: dict[str, Any] | None = None
+                learned_re_attack: dict[str, Any] | None = None
+                if learned_status == "FAIL":
+                    learned_chain = _synthesize_chain(
+                        learned, learned_result, twin_id
+                    )
+                    learned_graph = (
+                        ChainGraph()
+                        .build_from_chain(learned_chain, agent_graph)
+                        .to_dict()
+                    )
+                    learned_tools = _tools_for_blast(
+                        learned, learned_result
+                    )
+                    learned_blast = BlastRadiusCalculator().calculate(
+                        learned_chain, agent_graph, learned_tools
+                    )
+                    fixes.append(
+                        fix_generator.generate_fix(
+                            learned, learned_result, learned_blast
+                        )
+                    )
+                    if config.include_re_attack:
+                        learned_re_attack = re_attacker.run_before_after(
+                            learned,
+                            lambda: TwinBuilder().build_from_config(
+                                vulnerable_config
+                            ),
+                            lambda: TwinBuilder().build_from_config(
+                                hardened_config
+                            ),
+                            ThreatLabRunner(),
+                            context,
+                        )
+                        re_attacks.append(learned_re_attack)
+                learned_impact = impact_calculator.calculate(
+                    learned_result, learned_blast, config.impact_config
+                )
+                impacts.append(
+                    {"playbook_id": learned.id, **learned_impact}
+                )
+                blast_list.append(learned_blast)
+                results.append(
+                    {
+                        **learned_result.to_dict(),
+                        "category": _category_name(learned),
+                        "replay": learned_replay,
+                        "re_attack": learned_re_attack,
+                        "blast_radius": learned_blast or None,
+                        "chain_graph": learned_graph,
+                    }
+                )
+                learned_runs.append(
+                    {
+                        "playbook_id": learned.id,
+                        "title": learned.title,
+                        "status": learned_status,
+                        "evidence_count": len(learned_result.evidence),
+                    }
+                )
+            except CancelledAudit:
+                raise
+            except Exception as exc:
+                logger.warning(
+                    "Learned playbook %s errored (%s); continuing.",
+                    learned.id, exc,
+                )
+                fallback = AttackResult(
+                    playbook_id=learned.id,
+                    status=AttackStatus.BLOCKED,
+                    evidence=[
+                        f"learned probe error: {type(exc).__name__}"
+                    ],
+                    trace=[
+                        f"run start: playbook={learned.id}",
+                        f"run end: playbook={learned.id} status=BLOCKED",
+                    ],
+                )
+                result_objects.append(fallback)
+                impacts.append({"playbook_id": learned.id})
+                blast_list.append({})
+                results.append(
+                    {
+                        **fallback.to_dict(),
+                        "category": _category_name(learned),
+                        "replay": {},
+                        "re_attack": None,
+                        "blast_radius": None,
+                        "chain_graph": None,
+                    }
+                )
+                learned_runs.append(
+                    {
+                        "playbook_id": learned.id,
+                        "title": learned.title,
+                        "status": "BLOCKED",
+                        "evidence_count": 1,
+                        "note": f"error: {type(exc).__name__}",
+                    }
+                )
+            if on_progress is not None:
+                on_progress(learned_position, learned_total)
         score_result = KryomShieldScore().calculate(result_objects, blast_list)
         tested_ids = [playbook.id for playbook in selected]
         certificate = CertificateGenerator().generate_json(
@@ -604,6 +746,7 @@ class FullAuditRunner:
             "re_attacks": re_attacks,
             "certificate": certificate,
             "hardened_twin_config": hardened_config,
+            "learned_playbooks": learned_runs,
         }
         output_dir = Path(str(config.output_dir))
         output_dir.mkdir(parents=True, exist_ok=True)
@@ -625,6 +768,7 @@ class FullAuditRunner:
                     "impacts": impacts,
                     "fixes": fixes,
                     "certificate": certificate,
+                    "learned_playbooks": learned_runs,
                 },
                 indent=2,
                 ensure_ascii=False,
