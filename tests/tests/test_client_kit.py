@@ -4,10 +4,15 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from fastapi.testclient import TestClient
+
+from app.main import app
+
 PROPOSAL = Path("docs/client_proposal_10L.md").read_text(encoding="utf-8")
 DEMO_SCRIPT = Path("docs/demo_script_5min.md").read_text(encoding="utf-8")
 CHECKLIST = Path("docs/audit_checklist.md").read_text(encoding="utf-8")
-APP_JS = Path("app/dashboard_web/app.js").read_text(encoding="utf-8")
+
+client = TestClient(app)
 
 
 def test_client_docs_exist() -> None:
@@ -93,19 +98,8 @@ def test_checklist_no_production_no_real_data() -> None:
         assert needle in CHECKLIST, needle
 
 
-def test_demo_mode_tenant_preset() -> None:
-    for needle in (
-        "DEMO_TENANT",
-        "Demo Company - Startup Tier",
-        "seedDemoScoreHistory",
-        "renderDemoTenantMonitor",
-        "monitor-rows",
-    ):
-        assert needle in APP_JS, needle
-    assert "[SIMULATED - DEMO]" in APP_JS
-
-
-def test_demo_preset_trend_labeled() -> None:
-    assert "820" in APP_JS
-    assert "845" in APP_JS
-    assert APP_JS.count("DEMO_TENANT") >= 4
+def test_demo_mode_tenant_preset_retired_redirects() -> None:
+    """Classic demo-mode page deleted 2026-12-02: URL redirects."""
+    response = client.get("/dashboard", follow_redirects=False)
+    assert response.status_code == 302
+    assert response.headers["location"] == "/dashboard/console"
