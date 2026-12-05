@@ -12,7 +12,7 @@
       "agent_systems": 1,
       "scans_per_year": 1,
       "fix_sla_days": null,
-      "sla_note": "No fix SLA; includes 1 re-test after the client applies the Fix Kit.",
+      "sla_note": "No SLA is currently offered. SLA v1 applies only after sign-off. See SLA.md.",
       "deliverables": [
         "73-playbook twin audit (1 agent system, 1 twin)",
         "Rs impact report",
@@ -36,13 +36,13 @@
       "playbooks_count": 200,
       "agent_systems": 5,
       "scans_per_year": 52,
-      "fix_sla_days": 7,
-      "sla_note": "Fix guidance SLA 7 days; weekly scans with quarterly deep audits.",
+      "fix_sla_days": null,
+      "sla_note": "No SLA is currently offered. SLA v1 applies only after sign-off. See SLA.md.",
       "deliverables": [
         "200+ playbooks across 5 agent systems",
         "Weekly scans + quarterly deep audit",
-        "Fix SLA 7 days",
-        "Compliance coverage: DPDP + RBI + SEBI + EU AI Act + NIST",
+        "Fix support (no SLA offered)",
+        "Evidence mapped to DPDP, RBI, SEBI, EU AI Act, NIST frameworks (mapping, not certification)",
         "Board report"
       ],
       "features": [
@@ -63,23 +63,23 @@
       "agent_systems": -1,
       "agent_systems_note": "Unlimited agent systems.",
       "scans_per_year": 365,
-      "fix_sla_days": 1,
-      "sla_note": "Fix guidance SLA 24 hours with dedicated red team.",
+      "fix_sla_days": null,
+      "sla_note": "No SLA is currently offered. SLA v1 applies only after sign-off. See SLA.md.",
       "deliverables": [
         "500+ playbooks, unlimited agent systems",
-        "24x7 monitoring with daily scans",
-        "Fix SLA 24 hours",
-        "Dedicated red team",
-        "Legal cover docs",
-        "Investor trust badge"
+        "Continuous automated monitoring with daily scans",
+        "Fix support (no SLA offered)",
+        "Red team review (scheduled, best-effort)",
+        "Legal pack drafts for counsel review",
+        "Trust Center evidence link"
       ],
       "features": [
         "All Growth",
         "Air-gapped bundle + verify.py",
         "Daily scans",
-        "Dedicated red team",
-        "Legal cover docs",
-        "Investor trust badge"
+        "Red team review (scheduled, best-effort)",
+        "Legal pack drafts for counsel review",
+        "Trust Center evidence link"
       ]
     }
   ]
