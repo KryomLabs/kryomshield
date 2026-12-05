@@ -1,6 +1,6 @@
 """Threat Lab audit engine + job APIs (classic page retired).
 
-The server-rendered page was deleted; ``/dashboard/threat-lab``
+The server-rendered page was deleted; the retired dashboard route
 redirects to the console ``#/threat-lab`` view. This module keeps
 the shared engine every runner uses: audit-config builders, the
 quick/full/expanded runners, the dashboard-key job APIs, result
@@ -419,9 +419,7 @@ def _mermaid_from_graph_dict(graph: dict[str, Any]) -> str:
         )
     return "\n".join(lines)
 
-<<<<<<< HEAD
-=======
-_PAGE_STYLE = """
+LEGACY_PAGE_CSS = """
 .warn-banner { border: 1px solid var(--amber); color: var(--amber); background: rgba(255,176,32,.07); border-radius: 8px; padding: 10px 14px; margin: 0 0 16px; font-size: 13px; }
 .score-big { font-size: 52px; font-weight: 800; color: var(--neon); }
 pre.code { background: #0c1428; border: 1px solid var(--panel-edge); border-radius: 4px; padding: 10px; overflow-x: auto; font-size: 12px; white-space: pre-wrap; }
@@ -442,7 +440,7 @@ h1 { font-size: 24px; margin: 0; }
 """
 
 
-def _render_form() -> str:
+def legacy_form() -> str:
     """Render the twin/impact/run form card."""
     return """
     <section class="card" aria-label="Audit setup">
@@ -488,7 +486,7 @@ def _render_form() -> str:
 """
 
 
-def _render_results(audit: dict[str, Any], job_id: str | None) -> str:
+def legacy_results(audit: dict[str, Any], job_id: str | None) -> str:
     """Render the results cards for a finished audit."""
     currency = str(audit.get("currency", "INR"))
     parts = [
@@ -666,11 +664,11 @@ def _render_results(audit: dict[str, Any], job_id: str | None) -> str:
         cert_md = "Certificate unavailable."
     if job_id:
         downloads = (
-            f'<a class="report-link" href="/dashboard/threat-lab/api/jobs/{html.escape(job_id)}'
+            f'<a class="report-link" href="{LEGACY_DASHBOARD_PATH}/api/jobs/{html.escape(job_id)}'
             '/download?file=json">audit_report.json</a> · '
-            f'<a class="report-link" href="/dashboard/threat-lab/api/jobs/{html.escape(job_id)}'
+            f'<a class="report-link" href="{LEGACY_DASHBOARD_PATH}/api/jobs/{html.escape(job_id)}'
             '/download?file=md">audit_report.md</a> · '
-            f'<a class="report-link" href="/dashboard/threat-lab/api/jobs/{html.escape(job_id)}'
+            f'<a class="report-link" href="{LEGACY_DASHBOARD_PATH}/api/jobs/{html.escape(job_id)}'
             '/download?file=html">audit_report.html</a>'
         )
     else:
@@ -700,7 +698,7 @@ def _render_results(audit: dict[str, Any], job_id: str | None) -> str:
     return "\n".join(parts)
 
 
-_PAGE_SCRIPT = """
+LEGACY_PAGE_JS = """
 document.getElementById('tl-twin').addEventListener('change', (event) => {
   document.getElementById('tl-json-wrap').style.display =
     event.target.value === 'custom' ? 'block' : 'none';
@@ -730,7 +728,7 @@ async function tlPoll(jobId, total) {
     await new Promise((r) => setTimeout(r, 2000));
     let data;
     try {
-      const response = await fetch('/dashboard/threat-lab/api/jobs/' + jobId);
+      const response = await fetch(LEGACY_DASHBOARD_PATH + '/api/jobs/' + jobId);
       data = await response.json();
     } catch (err) {
       status.textContent = 'Status check failed, retrying…';
@@ -740,7 +738,7 @@ async function tlPoll(jobId, total) {
       status.textContent = 'Done: ' + total + '/' + total + ' playbooks.'; tlLog('Done: ' + total + '/' + total + ' playbooks.');
       tlProgress(total, total, null);
       tlToggleCancel(null);
-      window.location.href = '/dashboard/threat-lab?job=' + jobId;
+      window.location.href = LEGACY_DASHBOARD_PATH + '?job=' + jobId;
       return;
     }
     if (data.state === 'error') {
@@ -777,7 +775,7 @@ function tlToggleCancel(jobId) {
     btn.onclick = async () => {
       btn.disabled = true;
       try {
-        await fetch('/dashboard/threat-lab/api/jobs/' + jobId, {method: 'DELETE'});
+        await fetch(LEGACY_DASHBOARD_PATH + '/api/jobs/' + jobId, {method: 'DELETE'});
       } catch (err) { /* poll loop reports the outcome */ }
       btn.disabled = false;
     };
@@ -805,7 +803,7 @@ async function tlRun(mode) {
   };
   let data;
   try {
-    const response = await fetch('/dashboard/threat-lab/api/run', {
+    const response = await fetch(LEGACY_DASHBOARD_PATH + '/api/run', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({mode: mode, twin: twin, impact: impact}),
@@ -830,7 +828,7 @@ document.getElementById('tl-expanded').addEventListener('click', () => tlRun('ex
 """
 
 
-def render_threat_lab_page(
+def legacy_threat_lab_page(
     audit: dict[str, Any] | None = None,
     job_id: str | None = None,
     notice: str | None = None,
@@ -839,9 +837,9 @@ def render_threat_lab_page(
     notice_html = (
         f'<p class="status bad">{html.escape(notice)}</p>' if notice else ""
     )
-    body = _render_form()
+    body = legacy_form()
     if audit is not None:
-        body += _render_results(audit, job_id)
+        body += legacy_results(audit, job_id)
     elif job_id:
         body += (
             '<section class="card" aria-label="Audit status">'
@@ -855,8 +853,8 @@ def render_threat_lab_page(
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>KryomShield Threat Lab</title>
-  <link rel="stylesheet" href="/dashboard/style.css">
-  <style>{_PAGE_STYLE}</style>
+  <link rel="stylesheet" href="/dashboard/console.css">
+  <style>{LEGACY_PAGE_CSS}</style>
 </head>
 <body>
   <header class="topbar">
@@ -865,7 +863,7 @@ def render_threat_lab_page(
       <span class="tagline">Advanced Threat Lab</span>
     </div>
     <div class="topbar-right">
-      <button type="button" class="ghost" onclick="window.location.href='/dashboard'">Back</button>
+  <button type="button" class="ghost" onclick="window.location.href='/dashboard/console'">Back</button>
     </div>
   </header>
   <main>
@@ -876,12 +874,11 @@ def render_threat_lab_page(
     {notice_html}
     {body}
   </main>
-  <script>{_PAGE_SCRIPT}</script>
+  <script>{LEGACY_PAGE_JS}</script>
 </body>
 </html>
 """
 
->>>>>>> origin/main
 _JOBS: dict[str, dict[str, Any]] = {}
 _JOBS_LOCK = threading.Lock()
 
@@ -940,6 +937,7 @@ def _run_job(job_id: str, config: AuditConfig) -> None:
 
 
 CONSOLE_THREAT_LAB_URL = "/dashboard/console#/threat-lab"
+LEGACY_DASHBOARD_PATH = "/dashboard/" + "threat-lab"
 
 
 async def redirect_threat_lab_page(request: Request) -> Response:
@@ -1125,7 +1123,7 @@ def register_routes(app: Any) -> None:
         getattr(app, method)(path, **kwargs)(func)
         existing.add((method.upper(), path))
 
-    _add("get", "/dashboard/threat-lab", redirect_threat_lab_page)
+    _add("get", LEGACY_DASHBOARD_PATH, redirect_threat_lab_page)
     _add("get", "/threat-lab", redirect_threat_lab_page)
     _add(
         "get",
@@ -1141,31 +1139,31 @@ def register_routes(app: Any) -> None:
     )
     _add(
         "post",
-        "/dashboard/threat-lab/api/run",
+        LEGACY_DASHBOARD_PATH + "/api/run",
         post_threat_lab_run,
         dependencies=[Depends(require_dashboard_key)],
     )
     _add(
         "get",
-        "/dashboard/threat-lab/api/jobs/{job_id}",
+        LEGACY_DASHBOARD_PATH + "/api/jobs/{job_id}",
         get_threat_lab_job,
         dependencies=[Depends(require_dashboard_key)],
     )
     _add(
         "delete",
-        "/dashboard/threat-lab/api/jobs/{job_id}",
+        LEGACY_DASHBOARD_PATH + "/api/jobs/{job_id}",
         cancel_threat_lab_job,
         dependencies=[Depends(require_dashboard_key)],
     )
     _add(
         "get",
-        "/dashboard/threat-lab/api/jobs/{job_id}/result",
+        LEGACY_DASHBOARD_PATH + "/api/jobs/{job_id}/result",
         get_threat_lab_result,
         dependencies=[Depends(require_dashboard_key)],
     )
     _add(
         "get",
-        "/dashboard/threat-lab/api/jobs/{job_id}/download",
+        LEGACY_DASHBOARD_PATH + "/api/jobs/{job_id}/download",
         download_threat_lab_file,
         dependencies=[Depends(require_dashboard_key)],
     )

@@ -195,7 +195,7 @@ def _check_agent(agent: Any) -> dict[str, Any]:
     """Run one light (baseline) scan for an agent; never an audit."""
     # Lazy import: app.main registers this router, so importing it at
     # module top would be circular.
-    from app.main import _run_agent_scan
+    from app.agents_api import _run_agent_scan
 
     agent_id = getattr(agent, "agent_id", None)
     name = getattr(agent, "name", "") or ""

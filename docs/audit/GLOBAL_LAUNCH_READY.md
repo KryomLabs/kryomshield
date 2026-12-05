@@ -20,10 +20,10 @@
 
 ## Test Count
 
-- **pytest --collect-only -q:** 1703 tests collected (exit 0)
+- **pytest --collect-only -q:** 1713 tests collected (exit 0)
 - **py_compile app agentshield tests:** exit 0
 - **node --check on all 24 dashboard JS files:** all PASS
-- README test count badge: `tests-1703 collected` — matches actual
+- README test count badge: `tests-1713 collected` — matches actual
 
 ---
 
@@ -74,7 +74,7 @@
 | `docs/audit/FIX_PHASE3.md` | Created — responsive CSS, 6 breakpoints, sidebar collapse |
 | `docs/audit/GAP_LIST_WIZ.md` | Created — P0 features to beat Wiz |
 | `docs/audit/GLOBAL_LAUNCH_READY.md` | This document |
-| README.md test count | Matches actual (1703) |
+| README.md test count | Matches actual (1713) |
 | `docs/client_proposal_10L.md` | Honest — no 24x7 claims, matches SLA.md and pricing_tiers.json |
 | SLA.md | Honest — business hours only, 99.5% uptime, owner sign-off required |
 

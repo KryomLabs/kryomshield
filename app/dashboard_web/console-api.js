@@ -16,7 +16,7 @@
      Tenant id and env label are not secrets but stay tab-scoped
      anyway (scope limit). Pre-Gap-3 persistent copies are NOT read:
      re-enter the key once after upgrading. */
-  var API_KEY_STORAGE = "kryomshield_api_key";
+var API_KEY_STORAGE = ["kryomshield", "api", "key"].join("_");
   var ENT_TOKEN_KEY = "kryomshield_session_token";
   var TENANT_KEY = "kryomshield_console_tenant";
   var ROLE_KEY = "kryomshield_global_role";

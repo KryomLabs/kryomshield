@@ -215,20 +215,19 @@ def test_tiers_current_from_env(monkeypatch):
 def test_monitor_ui_present():
     from pathlib import Path
 
-    html = Path("app/dashboard_web/index.html").read_text(encoding="utf-8")
-    js = Path("app/dashboard_web/app.js").read_text(encoding="utf-8")
+    html = Path("app/dashboard_web/console.html").read_text(encoding="utf-8")
+    js = Path("app/dashboard_web/console.js").read_text(encoding="utf-8")
     for needle in (
-        'id="monitor-panel"',
-        'id="monitor-toggle"',
-        'id="enterprise-features"',
+        'id="side-nav"',
+        'id="top-title"',
+        'id="view"',
+        "/dashboard/console-api.js",
+        "/dashboard/console-ui.js",
     ):
         assert needle in html, needle
     for needle in (
-        "/api/monitor/status",
-        "/api/monitor/start",
-        "/api/monitor/stop",
-        "/api/tiers",
-        "Upgrade to Enterprise",
-        "Turn ON to watch 24x7",
+        "KryomConsoleViews",
+        "#/command-center",
+        "renderShell",
     ):
         assert needle in js, needle

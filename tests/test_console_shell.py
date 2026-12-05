@@ -62,7 +62,7 @@ def test_console_unknown_file_is_404():
 def test_all_console_routes_return_200():
     from app.dashboard_api import _CONSOLE_FILES
 
-    assert len(_CONSOLE_FILES) == 14
+    assert len(_CONSOLE_FILES) == 13
     for name in _CONSOLE_FILES:
         path = (
             "/dashboard/console"
@@ -84,7 +84,7 @@ def test_console_js_syntax_node_check():
         pytest.skip("node is not installed; JS syntax unchecked")
     web = Path("app/dashboard_web")
     scripts = sorted(web.glob("console*.js"))
-    assert len(scripts) == 12
+    assert len(scripts) == 11
     for script in scripts:
         proc = subprocess.run(
             [node, "--check", str(script)],

@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/KryomLabs/kryomshield/actions/workflows/ci.yml/badge.svg)](https://github.com/KryomLabs/kryomshield/actions)
 <<<<<<< HEAD
-![Tests](https://img.shields.io/badge/tests-1703%20collected-blue)
+![Tests](https://img.shields.io/badge/tests-1713%20collected-blue)
 =======
 ![Tests](https://img.shields.io/badge/tests-1276%20passed-brightgreen)
 >>>>>>> origin/main
@@ -163,7 +163,7 @@ Enterprise adds: air-gapped bundle. Fix support available per plan. No SLA is cu
 ```
 
 <<<<<<< HEAD
-1703 tests are currently collected (`pytest --collect-only`).
+1713 tests are currently collected (`pytest --collect-only`).
 Latest developer-verified full runs: Phase 5, 1331 passed; Phase 6,
 1339 passed (29 focused Phase 4/5/6 tests included); console rebuild
 1401 passed; console UI fixes (icons, map, orgs, plans, session)

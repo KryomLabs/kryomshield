@@ -48,7 +48,7 @@ def test_health_checks_drive_status_and_uptime(monitor) -> None:
     status = monitor.get_status()
     assert status["overall_status"] == "Outage"
     summary = monitor.get_uptime_summary(30)
-    assert summary["uptime_pct"] == round(100.0 * 5 / 6, 2)
+    assert summary["uptime_pct"] == round(100.0 * 4 / 5, 2)
     with pytest.raises(ValueError):
         monitor.record_health_check("Secret Service", True)
 

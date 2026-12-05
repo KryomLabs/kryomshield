@@ -32,14 +32,11 @@ from fastapi.responses import (
 )
 from pydantic import BaseModel
 
-<<<<<<< HEAD
 from app import admin_api, audit_log_api, database, enterprise_api, export_api, invoices_api, learning_api, mcp_api, orgs_api, runtime_api, security, threatlab_api
 from app.twin import api as twin_api
 from app.defense import api as defense_api
 from app import platform_api
-=======
-from app import database, mcp_api, monitor, runtime_api, security, settings, tiers
->>>>>>> origin/main
+from app import monitor, settings, tiers
 from app import threat_lab_page
 from app import agents_api, console_api, dashboard_api, gateway_api, judge_api, leads_api, policy_api, scans_api, settings_api
 from app.auth import require_api_key, require_dashboard_key  # noqa: F401 - require_api_key re-exported for compatibility
@@ -471,11 +468,6 @@ app.include_router(learning_api.router)
 # Continuous Monitor API (agent light scans on a schedule): same auth.
 app.include_router(
     monitor.router, dependencies=[Depends(require_dashboard_key)]
-)
-
-# Pricing tiers + feature flags (read-only backend config): same auth.
-app.include_router(
-    tiers.router, dependencies=[Depends(require_dashboard_key)]
 )
 
 # Runtime core API (twin-only, simulated): same dashboard-key auth as the

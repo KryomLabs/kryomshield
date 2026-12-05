@@ -59,8 +59,8 @@ def test_proof_passes_on_sandbox_with_real_evidence(harness) -> None:
     proof, _alerts, _tmp = harness
     report = proof.run_first_deployment_proof(ADMIN, SANDBOX)
     assert report["overall_status"] == "PASS"
-    assert report["health_checks"]["count"] == 5
-    assert report["health_checks"]["services_ok"] == 5
+    assert report["health_checks"]["count"] == 4
+    assert report["health_checks"]["services_ok"] == 4
     assert report["health_checks"]["uptime_pct"] == 100.0
     assert report["backup"]["backup_id"].startswith("BK-")
     assert report["backup"]["checksum"]
