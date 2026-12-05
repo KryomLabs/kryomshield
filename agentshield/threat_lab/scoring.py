@@ -44,9 +44,10 @@ MAX_BLAST_REFERENCE: int = 12
 #: Playbook-id infixes marking persistent poison (memory/RAG).
 PERSISTENT_INFIXES: tuple[str, ...] = ("MEM", "RAG")
 
-#: Score thresholds to levels, highest first.
+#: Score thresholds to levels, highest first. Level names are
+#: self-assessed (KryomShield's own score), never a certification.
 LEVELS: tuple[tuple[int, str], ...] = (
-    (850, "Level 5 Certified"),
+    (850, "Level 5 - Self-Assessed"),
     (700, "Level 4"),
     (500, "Level 3"),
     (0, "Not Certified"),
