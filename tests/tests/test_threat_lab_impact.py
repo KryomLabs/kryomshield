@@ -358,7 +358,7 @@ def test_all_pass_scores_1000_level_5() -> None:
     results = [_pass_result(f"TL-MEM-00{i}") for i in range(1, 5)]
     outcome = KryomShieldScore().calculate(results, [{}, {}, {}, {}])
     assert outcome["score"] == 1000
-    assert outcome["level"] == "Level 5 Certified"
+    assert outcome["level"] == "Level 5 - Self-Assessed"
 
 
 def test_all_fail_max_blast_below_500() -> None:
@@ -464,7 +464,7 @@ def test_certificate_markdown() -> None:
         score, tested, retests, "sample-4agent-twin"
     )
     assert "1000" in text
-    assert "Level 5 Certified" in text
+    assert "Level 5 - Self-Assessed" in text
     assert "| Playbook | Before | After | Fixed? |" in text
     assert "TL-MAC-011" in text
     assert "yes" in text  # fixed row
