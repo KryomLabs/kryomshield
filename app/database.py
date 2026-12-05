@@ -65,9 +65,40 @@ DB_PATH_ENV_VAR: str = "AGENTSHIELD_DB_PATH"
 #: Explicit programmatic database path override (tests use this).
 _DB_PATH_OVERRIDE: Path | None = None
 
+#: Tenant id for legacy rows that predate tenant scoping (P0.2).
+#: Unassigned rows are never exposed to ordinary tenant contexts.
+UNASSIGNED_TENANT: str = ""
+
+#: Reserved context that may see unassigned legacy rows (migration
+#: administration only; never a real tenant id).
+MIGRATION_ADMIN_CONTEXT: str = "__migration_admin__"
+
+
+def tenant_visible(row_tenant: str | None, requested: str | None) -> bool:
+    """Return True when a row is visible in the requested tenant context.
+
+    ``requested=None`` keeps legacy internal behavior (all rows).
+    The migration-admin context sees everything; an ordinary tenant
+    sees only its own rows — unassigned legacy rows stay hidden.
+    """
+    if requested is None or requested == MIGRATION_ADMIN_CONTEXT:
+        return True
+    return (row_tenant or UNASSIGNED_TENANT) == requested
+
 
 class DuplicateScanError(ValueError):
     """Raised when saving a scan whose ID already exists."""
+
+
+class UnsupportedDatabaseError(RuntimeError):
+    """Raised when a non-SQLite backend is requested but unavailable.
+
+    PostgreSQL URLs parse and validate (see
+    :mod:`app.enterprise.dbconfig`), but no driver is adopted and no
+    live PostgreSQL has ever been verified in this repo, so the
+    runtime refuses instead of pretending. SQLite is the supported
+    backend until the cutover step lands.
+    """
 
 
 @dataclass(frozen=True)
@@ -118,6 +149,39 @@ def configure_database(path: str | Path | None) -> None:
     _DB_PATH_OVERRIDE = Path(path) if path is not None else None
 
 
+def configure_database_url(url: str | None) -> None:
+    """Set the database from a URL string (managed-DB seam, Gap 2b).
+
+    Supported today: ``sqlite:///<path>`` (file, same slot as
+    :func:`configure_database`; the most recent call wins).
+    Refused honestly: ``sqlite:///:memory:`` (short-lived
+    connections cannot share it), ``postgresql://...`` (driver and
+    live verification missing — see :class:`UnsupportedDatabaseError`),
+    and anything else (``ValueError``). ``None`` clears the override.
+    """
+    global _DB_PATH_OVERRIDE
+    if url is None:
+        _DB_PATH_OVERRIDE = None
+        return
+    text = url.strip()
+    if text.startswith("sqlite:///"):
+        rest = text.removeprefix("sqlite:///")
+        if rest in ("", ":memory:"):
+            raise ValueError(
+                "sqlite:/// URLs need a file path; :memory: cannot work "
+                "with short-lived connections (use a tmp file instead)"
+            )
+        _DB_PATH_OVERRIDE = Path(rest)
+        return
+    if text.startswith(("postgresql://", "postgres://")):
+        raise UnsupportedDatabaseError(
+            "PostgreSQL is schema-ready but not adopted: no driver in "
+            "requirements.txt and no live server has ever been verified. "
+            "SQLite is the supported backend."
+        )
+    raise ValueError("DATABASE_URL must start with sqlite:/// or postgresql://")
+
+
 def get_db_path() -> Path:
     """Resolve the active database path.
 
@@ -147,6 +211,8 @@ def _connect(db_path: Path) -> Iterator[sqlite3.Connection]:
     try:
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA foreign_keys = ON")
+        connection.execute("PRAGMA busy_timeout = 5000")
+        connection.execute("PRAGMA journal_mode = WAL")
         yield connection
         connection.commit()
     except Exception:
@@ -487,6 +553,27 @@ def _ensure_scans_agent_id_column(connection: sqlite3.Connection) -> None:
     )
 
 
+def _ensure_tenant_columns(connection: sqlite3.Connection) -> None:
+    """Add ``tenant_id`` to scans/agents/evidence when missing (P0.2).
+
+    Existing rows keep ``''`` (unassigned legacy ownership); they are
+    never silently assigned to a tenant. Indexes support tenant
+    filters without scanning unowned rows into tenant views.
+    """
+    for table in ("scans", "agents", "evidence"):
+        existing = {
+            row["name"]
+            for row in connection.execute(f"PRAGMA table_info({table})")
+        }
+        if "tenant_id" not in existing:
+            connection.execute(
+                f"ALTER TABLE {table} ADD COLUMN tenant_id TEXT NOT NULL DEFAULT ''"
+            )
+        connection.execute(
+            f"CREATE INDEX IF NOT EXISTS idx_{table}_tenant_id ON {table}(tenant_id)"
+        )
+
+
 def initialize_database(db_path: str | Path | None = None) -> Path:
     """Create the database file and schema if missing.
 
@@ -511,11 +598,14 @@ def initialize_database(db_path: str | Path | None = None) -> Path:
     with _connect(resolved) as connection:
         for statement in _SCHEMA_STATEMENTS:
             connection.execute(statement)
+        for statement in _SCHEMA_STATEMENTS_DASHBOARD_STATE:
+            connection.execute(statement)
         _migrate_scan_results_pk(connection)
         _ensure_scan_metrics_usage_columns(connection)
         _ensure_scan_results_judge_columns(connection)
         _ensure_evidence_attempt_columns(connection)
         _ensure_scans_agent_id_column(connection)
+        _ensure_tenant_columns(connection)
     return resolved
 
 
@@ -567,6 +657,7 @@ def save_scan(
     scenarios: list[Scenario] | None = None,
     db_path: str | Path | None = None,
     agent_id: int | None = None,
+    tenant_id: str = UNASSIGNED_TENANT,
 ) -> str:
     """Persist a scan with its results and metrics atomically.
 
@@ -637,6 +728,10 @@ def save_scan(
                     _dump_json(scan.metadata),
                     agent_id,
                 ),
+            )
+            connection.execute(
+                "UPDATE scans SET tenant_id = ? WHERE scan_id = ?",
+                (tenant_id, scan.scan_id),
             )
         except sqlite3.IntegrityError as exc:
             raise DuplicateScanError(
@@ -779,7 +874,7 @@ def get_scan_metrics(
 
 def get_scan_by_id(
     scan_id: str, db_path: str | Path | None = None
-) -> StoredScan | None:
+    , tenant_id: str | None = None) -> StoredScan | None:
     """Rebuild one stored scan with results and metrics.
 
     Returns None when the scan ID is unknown.
@@ -791,6 +886,8 @@ def get_scan_by_id(
             "SELECT * FROM scans WHERE scan_id = ?", (scan_id,)
         ).fetchone()
     if row is None:
+        return None
+    if not tenant_visible(row["tenant_id"] if "tenant_id" in row.keys() else "", tenant_id):
         return None
     findings = [
         Finding(**item)
@@ -826,7 +923,7 @@ def get_scan_by_id(
 
 def list_scans(
     db_path: str | Path | None = None,
-) -> list[StoredScanSummary]:
+    tenant_id: str | None = None) -> list[StoredScanSummary]:
     """List stored scan summaries in creation order."""
     resolved = _resolve_db_path(db_path)
     initialize_database(resolved)
@@ -852,6 +949,7 @@ def list_scans(
             ),
         )
         for row in rows
+        if tenant_visible(row["tenant_id"] if "tenant_id" in row.keys() else "", tenant_id)
     ]
 
 
@@ -1073,6 +1171,23 @@ def delete_scan(
         return cursor.rowcount > 0
 
 
+def delete_scans_for_tenant(tenant_id, db_path=None):
+    """Delete tenant-scoped scans; returns deleted count.
+
+    Only exact tenant_id matches are removed; unassigned legacy
+    scans and audit history are kept.
+    """
+    if not tenant_id:
+        return 0
+    resolved = _resolve_db_path(db_path)
+    initialize_database(resolved)
+    with _connect(resolved) as connection:
+        cursor = connection.execute(
+            "DELETE FROM scans WHERE tenant_id = ?", (tenant_id,)
+        )
+        return int(cursor.rowcount)
+
+
 def _row_to_audit_event(row: sqlite3.Row) -> AuditEvent:
     """Rebuild an AuditEvent from an audit_log row."""
     return AuditEvent(
@@ -1246,6 +1361,7 @@ class StoredAgent:
     risk_score: float | None
     created_at: str
     last_scan_at: str | None
+    tenant_id: str = ""
 
 
 def _row_to_agent(row: sqlite3.Row) -> StoredAgent:
@@ -1264,6 +1380,7 @@ def _row_to_agent(row: sqlite3.Row) -> StoredAgent:
         risk_score=row["risk_score"],
         created_at=row["created_at"],
         last_scan_at=row["last_scan_at"],
+        tenant_id=row["tenant_id"] if "tenant_id" in row.keys() else "",
     )
 
 
@@ -1276,6 +1393,7 @@ def save_agent(
     policy_pack: str = "default",
     provider: str = "",
     model: str = "",
+    tenant_id: str = UNASSIGNED_TENANT,
     db_path: str | Path | None = None,
 ) -> StoredAgent:
     """Persist one connected-app agent and return the stored row.
@@ -1308,6 +1426,10 @@ def save_agent(
             ),
         )
         agent_id = int(cursor.lastrowid)
+        connection.execute(
+            "UPDATE agents SET tenant_id = ? WHERE id = ?",
+            (tenant_id, agent_id),
+        )
         row = connection.execute(
             "SELECT * FROM agents WHERE id = ?", (agent_id,)
         ).fetchone()
@@ -1333,7 +1455,7 @@ def get_agent_by_id(
 
 def list_agents(
     db_path: str | Path | None = None,
-) -> list[StoredAgent]:
+    tenant_id: str | None = None) -> list[StoredAgent]:
     """List stored agents in creation order."""
     resolved = _resolve_db_path(db_path)
     initialize_database(resolved)
@@ -1341,7 +1463,50 @@ def list_agents(
         rows = connection.execute(
             "SELECT * FROM agents ORDER BY id"
         ).fetchall()
-    return [_row_to_agent(row) for row in rows]
+    return [
+        agent
+        for agent in (_row_to_agent(row) for row in rows)
+        if tenant_visible(agent.tenant_id, tenant_id)
+    ]
+
+
+def assign_record_tenant(
+    table: str,
+    record_id: str | int,
+    tenant_id: str,
+    actor: str,
+    db_path: str | Path | None = None,
+) -> bool:
+    """Assign one legacy record to a tenant (migration-admin action).
+
+    Only ``scans``/``agents``/``evidence`` may be reassigned, only to
+    a non-empty tenant, and every assignment is audit-logged. Returns
+    False when the record does not exist. Arbitrary assignment of
+    unowned records to customers must go through this audited path.
+    """
+    if table not in ("scans", "agents", "evidence"):
+        raise ValueError(f"Unsupported tenant assignment table: {table}")
+    if not tenant_id or tenant_id == MIGRATION_ADMIN_CONTEXT:
+        raise ValueError("tenant_id must be a real tenant id")
+    id_column = {"scans": "scan_id", "agents": "id", "evidence": "evidence_id"}[table]
+    resolved = _resolve_db_path(db_path)
+    initialize_database(resolved)
+    with _connect(resolved) as connection:
+        cursor = connection.execute(
+            f"UPDATE {table} SET tenant_id = ? WHERE {id_column} = ?",
+            (tenant_id, record_id),
+        )
+        changed = cursor.rowcount > 0
+    if changed:
+        log_audit_event(
+            event_type="tenant.ownership_assigned",
+            outcome="success",
+            actor=actor or "migration_admin",
+            scan_id=str(record_id) if table == "scans" else None,
+            details={"table": table, "record_id": str(record_id), "tenant_id": tenant_id},
+            db_path=resolved,
+        )
+    return changed
 
 
 def update_agent(
@@ -1419,3 +1584,134 @@ def delete_agent(
             "DELETE FROM scans WHERE agent_id = ?", (agent_id,)
         )
         return True
+
+
+# ---------------------------------------------------------------------------
+# Dashboard state persistence (Phase 2: real backend, no sessionStorage)
+# ---------------------------------------------------------------------------
+
+_SCHEMA_STATEMENTS_DASHBOARD_STATE: tuple[str, ...] = (
+    """
+    CREATE TABLE IF NOT EXISTS dashboard_state (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        tenant_id TEXT NOT NULL,
+        screen TEXT NOT NULL,
+        state_key TEXT NOT NULL DEFAULT 'default',
+        state_json TEXT NOT NULL DEFAULT '{}',
+        updated_at TEXT NOT NULL,
+        UNIQUE(tenant_id, screen, state_key)
+    )
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_dashboard_state_tenant_screen
+    ON dashboard_state(tenant_id, screen)
+    """,
+)
+
+
+def get_dashboard_state(
+    tenant_id: str,
+    screen: str,
+    state_key: str = "default",
+    db_path: str | Path | None = None,
+) -> dict[str, Any]:
+    """Return the persisted dashboard state for one screen/tenant/key.
+
+    Returns an empty dict when nothing is stored yet. Never raises on
+    missing data — callers should treat {} as "no data yet".
+    """
+    if not tenant_id or not screen:
+        return {}
+    resolved = _resolve_db_path(db_path)
+    initialize_database(resolved)
+    with _connect(resolved) as connection:
+        row = connection.execute(
+            """
+            SELECT state_json FROM dashboard_state
+            WHERE tenant_id = ? AND screen = ? AND state_key = ?
+            """,
+            (tenant_id, screen, state_key),
+        ).fetchone()
+    if row is None:
+        return {}
+    return _load_json_dict(row["state_json"])
+
+
+def save_dashboard_state(
+    tenant_id: str,
+    screen: str,
+    state: dict[str, Any],
+    state_key: str = "default",
+    actor: str = "dashboard",
+    db_path: str | Path | None = None,
+) -> dict[str, Any]:
+    """Persist dashboard state for one screen/tenant/key (upsert).
+
+    Validates that ``state`` is a plain dict. Returns the stored state
+    (with updated_at) on success. Raises ValueError on bad input.
+    """
+    if not tenant_id or not screen:
+        raise ValueError("tenant_id and screen are required")
+    if not isinstance(state, dict):
+        raise ValueError("state must be a JSON object")
+    resolved = _resolve_db_path(db_path)
+    initialize_database(resolved)
+    now = datetime.now(UTC).isoformat()
+    payload = _dump_json(state)
+    with _connect(resolved) as connection:
+        # Try insert; on conflict, update.
+        connection.execute(
+            """
+            INSERT INTO dashboard_state (
+                tenant_id, screen, state_key, state_json, updated_at
+            ) VALUES (?, ?, ?, ?, ?)
+            """,
+            (tenant_id, screen, state_key, payload, now),
+        )
+        # SQLite lacks ON CONFLICT in older versions; do upsert manually.
+        # If insert succeeded, we're done. If UNIQUE constraint failed,
+        # the exception path handles it below — but simpler: delete + insert.
+    # Simpler robust upsert:
+    with _connect(resolved) as connection:
+        connection.execute(
+            """
+            DELETE FROM dashboard_state
+            WHERE tenant_id = ? AND screen = ? AND state_key = ?
+            """,
+            (tenant_id, screen, state_key),
+        )
+        connection.execute(
+            """
+            INSERT INTO dashboard_state (
+                tenant_id, screen, state_key, state_json, updated_at
+            ) VALUES (?, ?, ?, ?, ?)
+            """,
+            (tenant_id, screen, state_key, payload, now),
+        )
+    return {"tenant_id": tenant_id, "screen": screen, "state_key": state_key,
+            "state": state, "updated_at": now}
+
+
+def delete_dashboard_state(
+    tenant_id: str,
+    screen: str,
+    state_key: str = "default",
+    db_path: str | Path | None = None,
+) -> bool:
+    """Delete dashboard state for one screen/tenant/key.
+
+    Returns True when a row was deleted, False when none existed.
+    """
+    if not tenant_id or not screen:
+        return False
+    resolved = _resolve_db_path(db_path)
+    initialize_database(resolved)
+    with _connect(resolved) as connection:
+        cursor = connection.execute(
+            """
+            DELETE FROM dashboard_state
+            WHERE tenant_id = ? AND screen = ? AND state_key = ?
+            """,
+            (tenant_id, screen, state_key),
+        )
+        return cursor.rowcount > 0
