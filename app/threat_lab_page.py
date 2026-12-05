@@ -419,6 +419,469 @@ def _mermaid_from_graph_dict(graph: dict[str, Any]) -> str:
         )
     return "\n".join(lines)
 
+<<<<<<< HEAD
+=======
+_PAGE_STYLE = """
+.warn-banner { border: 1px solid var(--amber); color: var(--amber); background: rgba(255,176,32,.07); border-radius: 8px; padding: 10px 14px; margin: 0 0 16px; font-size: 13px; }
+.score-big { font-size: 52px; font-weight: 800; color: var(--neon); }
+pre.code { background: #0c1428; border: 1px solid var(--panel-edge); border-radius: 4px; padding: 10px; overflow-x: auto; font-size: 12px; white-space: pre-wrap; }
+.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.form-grid label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
+.form-grid input, .form-grid select, .form-grid textarea { background: #0c1428; color: var(--text); border: 1px solid var(--panel-edge); border-radius: 4px; padding: 8px; }
+.btn-row { display: flex; gap: 10px; margin-top: 12px; }
+h1 { font-size: 24px; margin: 0; }
+.page-sub { color: var(--muted); margin: 4px 0 16px; }
+.twin-cards { display: flex; gap: 10px; margin-bottom: 10px; }
+.twin-card { flex: 1; display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--panel-edge); border-radius: 8px; background: #0c1428; color: var(--text); cursor: pointer; text-align: left; }
+.twin-card.active { border-color: var(--amber); }
+.twin-card-sub { font-size: 12px; color: var(--muted); }
+.tier-card { display: flex; flex-direction: column; gap: 6px; padding: 12px; border: 1px solid var(--panel-edge); border-radius: 8px; background: #0c1428; }
+.tier-meta { font-size: 12px; color: var(--muted); }
+#tl-log { max-height: 160px; overflow: auto; background: #0c1428; border: 1px solid var(--panel-edge); border-radius: 4px; padding: 8px 10px; font-size: 12px; margin-top: 12px; display: flex; flex-direction: column; gap: 2px; }
+#tl-log:empty { display: none; }
+"""
+
+
+def _render_form() -> str:
+    """Render the twin/impact/run form card."""
+    return """
+    <section class="card" aria-label="Audit setup">
+      <h2>Run Audit</h2>
+      <div class="form-grid">
+        <label>Twin
+          <div class="twin-cards" role="group" aria-label="Twin selector">
+            <button type="button" class="twin-card active" data-twin="sample">Sample Vulnerable Twin<span class="twin-card-sub">Built-in practice target</span></button>
+            <button type="button" class="twin-card" data-twin="custom">Custom Twin JSON<span class="twin-card-sub">Paste your own config</span></button>
+          </div>
+          <select id="tl-twin">
+            <option value="sample">Sample Vulnerable Twin (audit_config_sample.json)</option>
+            <option value="custom">Paste Twin Config JSON</option>
+          </select>
+        </label>
+        <label>Avg round value
+          <input id="tl-avg" type="number" min="0" step="any" value="2000">
+        </label>
+        <label>Daily txn volume
+          <input id="tl-volume" type="number" min="0" step="1" value="500">
+        </label>
+        <label>Downtime cost per hour
+          <input id="tl-downtime" type="number" min="0" step="any" value="50000">
+        </label>
+      </div>
+      <label id="tl-json-wrap" style="display:none; margin-top:12px;">Twin Config JSON
+        <textarea id="tl-twin-json" rows="6" placeholder='{"twin_id": "...", "agents": [...]}'></textarea>
+      </label>
+      <div class="btn-row">
+        <div class="tier-card"><button id="tl-quick" type="button">Quick Demo (5 playbooks)</button><span class="tier-meta">Finishes in seconds · 5 playbooks · Best first scan</span></div>
+        <div class="tier-card"><button id="tl-full" type="button">Full Audit (73 playbooks)</button><span class="tier-meta">Takes a few minutes · 73 playbooks · Complete coverage</span></div>
+        <div class="tier-card"><button id="tl-expanded" type="button">Full Audit Expanded (500+ playbooks)</button><span class="tier-meta">Longer run · 500+ playbooks · Full arsenal</span></div>
+      </div>
+      <p id="tl-status" class="status" aria-live="polite"></p>
+      <div class="tl-progress-row">
+        <progress id="tl-progress" max="100" value="0"></progress>
+        <span id="tl-progress-label" class="caption"></span>
+        <button id="tl-cancel" type="button" class="ghost" style="display:none">Cancel</button>
+      </div>
+      <div id="tl-log" class="tl-log" aria-live="polite"></div>
+      <p class="caption">Quick Demo finishes in seconds. Full Audit runs all 73 playbooks and takes a few minutes. Full Audit Expanded runs the 500+ arsenal and takes longer.</p>
+    </section>
+"""
+
+
+def _render_results(audit: dict[str, Any], job_id: str | None) -> str:
+    """Render the results cards for a finished audit."""
+    currency = str(audit.get("currency", "INR"))
+    parts = [
+        """
+    <section class="card" aria-label="Audit results">
+      <h2>Results</h2>
+      <span class="score-big">{score}</span>
+      <span class="muted">/1000</span>
+      <p><strong>{level}</strong></p>
+      <p class="caption">Pass {pcount} · Fail {fcount} · Blocked {bcount} · {total} playbooks</p>
+      <p class="caption">Tested on Twin, not production.</p>
+    </section>
+""".format(
+            score=html.escape(str(audit.get("score", "--"))),
+            level=html.escape(str(audit.get("level", "--"))),
+            pcount=html.escape(str(audit.get("pass_count", 0))),
+            fcount=html.escape(str(audit.get("fail_count", 0))),
+            bcount=html.escape(str(audit.get("blocked_count", 0))),
+            total=html.escape(str(audit.get("total_playbooks", 0))),
+        )
+    ]
+    worst, worst_impact = _worst_of(audit)
+    if worst is None:
+        parts.append(
+            """
+    <section class="card" aria-label="Worst attack">
+      <h2>Worst Attack</h2>
+      <p class="muted">No failures — nothing to fix.</p>
+    </section>
+"""
+        )
+    else:
+        playbook_id = str(worst.get("playbook_id", ""))
+        title = _playbook_title(playbook_id)
+        loss = float((worst_impact or {}).get("estimated_loss_max", 0.0) or 0.0)
+        blast = worst.get("blast_radius") or {}
+        mappings = ComplianceMapper().map_for_category(worst.get("category", ""))
+        compliance_items = "".join(
+            f"<li>{html.escape(m['framework'])} {html.escape(m['clause_id'])}"
+            f" — {html.escape(m['description'])}</li>"
+            for m in mappings
+        ) or '<li class="muted">No mappings for this category.</li>'
+        parts.append(
+            """
+    <section class="card" aria-label="Worst attack">
+      <h2>Worst Attack: {pid} — {title}</h2>
+      <p><strong>{money}</strong></p>
+      <p class="caption">{explanation}</p>
+      <p>Blast radius: {blast}</p>
+      <h2>Compliance mapping</h2>
+      <ul>{compliance}</ul>
+    </section>
+""".format(
+                pid=html.escape(playbook_id),
+                title=html.escape(title),
+                money=html.escape(_rs(loss, currency)),
+                explanation=html.escape(
+                    str((worst_impact or {}).get("loss_explanation", ""))
+                ),
+                blast=html.escape(str(blast.get("summary", "no blast recorded"))),
+                compliance=compliance_items,
+            )
+        )
+        graph = worst.get("chain_graph") or {}
+        node_rows = "".join(
+            "<tr><td>{nid}</td><td>{ntype}</td><td>{label}</td><td>{flag}</td></tr>".format(
+                nid=html.escape(str(node.get("id", ""))),
+                ntype=html.escape(str(node.get("type", ""))),
+                label=html.escape(str(node.get("label", ""))),
+                flag="compromised" if node.get("compromised") else "clean",
+            )
+            for node in graph.get("nodes", [])
+            if isinstance(node, dict)
+        )
+        edge_rows = "".join(
+            "<tr><td>{frm}</td><td>{to}</td><td>{action}</td></tr>".format(
+                frm=html.escape(str(edge.get("from_id", ""))),
+                to=html.escape(str(edge.get("to_id", ""))),
+                action=html.escape(str(edge.get("action_label", ""))),
+            )
+            for edge in graph.get("edges", [])
+            if isinstance(edge, dict)
+        )
+        parts.append(
+            """
+    <section class="card" aria-label="Chain graph">
+      <h2>Chain Graph</h2>
+      <table><thead><tr><th>ID</th><th>Type</th><th>Label</th><th>Status</th></tr></thead>
+      <tbody>{nodes}</tbody></table>
+      <table><thead><tr><th>From</th><th>To</th><th>Action</th></tr></thead>
+      <tbody>{edges}</tbody></table>
+      <h2>Mermaid</h2>
+      <pre class="code">{mermaid}</pre>
+    </section>
+""".format(
+                nodes=node_rows or '<tr><td colspan="4" class="muted">No nodes.</td></tr>',
+                edges=edge_rows or '<tr><td colspan="3" class="muted">No edges.</td></tr>',
+                mermaid=html.escape(_mermaid_from_graph_dict(graph)),
+            )
+        )
+        re_attack = worst.get("re_attack") or {}
+
+        def _steps_table(replay: dict[str, Any]) -> str:
+            rows = "".join(
+                "<tr><td>{no}</td><td>{agent}</td><td>{inp}</td><td>{out}</td></tr>".format(
+                    no=html.escape(str(step.get("step_no", ""))),
+                    agent=html.escape(str(step.get("agent", ""))),
+                    inp=html.escape(str(step.get("input", ""))),
+                    out=html.escape(str(step.get("output", ""))),
+                )
+                for step in replay.get("steps", [])
+                if isinstance(step, dict)
+            )
+            return (
+                "<table><thead><tr><th>#</th><th>Agent</th>"
+                "<th>Input</th><th>Output</th></tr></thead>"
+                f"<tbody>{rows or '<tr><td colspan=4 class=muted>No steps.</td></tr>'}</tbody></table>"
+            )
+
+        if re_attack:
+            parts.append(
+                """
+    <section class="card" aria-label="Replay">
+      <h2>Replay: Before {before} → After {after}</h2>
+      <h2>Before (vulnerable twin)</h2>
+      {before_table}
+      <h2>After (hardened twin)</h2>
+      {after_table}
+    </section>
+""".format(
+                    before=html.escape(str(re_attack.get("before_status", ""))),
+                    after=html.escape(str(re_attack.get("after_status", ""))),
+                    before_table=_steps_table(re_attack.get("before_replay", {}) or {}),
+                    after_table=_steps_table(re_attack.get("after_replay", {}) or {}),
+                )
+            )
+        fix = next(
+            (
+                item
+                for item in audit.get("fixes", [])
+                if item.get("playbook_id") == playbook_id
+            ),
+            None,
+        )
+        if fix is not None:
+            parts.append(
+                """
+    <section class="card" aria-label="Fix kit">
+      <h2>Fix Kit (copy-paste ready)</h2>
+      <h2>prompt_patch</h2>
+      <pre class="code">{patch}</pre>
+      <h2>guardrail_rule</h2>
+      <pre class="code">{guard}</pre>
+      <h2>tool_permission_fix</h2>
+      <pre class="code">{perm}</pre>
+    </section>
+""".format(
+                    patch=html.escape(str(fix.get("prompt_patch", ""))),
+                    guard=html.escape(str(fix.get("guardrail_rule", ""))),
+                    perm=html.escape(str(fix.get("tool_permission_fix", ""))),
+                )
+            )
+    certificate = audit.get("certificate", {}) or {}
+    try:
+        cert_md = CertificateGenerator().generate_markdown(
+            {"score": audit.get("score"), "level": audit.get("level")},
+            [
+                str(entry.get("playbook_id", ""))
+                for entry in audit.get("results", [])
+            ],
+            audit.get("re_attacks", []) or [],
+            str(audit.get("twin_id", "")),
+        )
+    except (TypeError, ValueError):
+        cert_md = "Certificate unavailable."
+    if job_id:
+        downloads = (
+            f'<a class="report-link" href="/dashboard/threat-lab/api/jobs/{html.escape(job_id)}'
+            '/download?file=json">audit_report.json</a> · '
+            f'<a class="report-link" href="/dashboard/threat-lab/api/jobs/{html.escape(job_id)}'
+            '/download?file=md">audit_report.md</a> · '
+            f'<a class="report-link" href="/dashboard/threat-lab/api/jobs/{html.escape(job_id)}'
+            '/download?file=html">audit_report.html</a>'
+        )
+    else:
+        files = audit.get("output_files", {}) or {}
+        downloads = "Files: " + html.escape(
+            ", ".join(
+                str(files.get(key, ""))
+                for key in ("json", "markdown", "html")
+            )
+        )
+    parts.append(
+        """
+    <section class="card" aria-label="Certificate">
+      <h2>Certificate</h2>
+      <pre class="code">{cert_json}</pre>
+      <pre class="code">{cert_md}</pre>
+      <p>{downloads}</p>
+    </section>
+""".format(
+            cert_json=html.escape(
+                json.dumps(certificate, indent=2, ensure_ascii=False)
+            ),
+            cert_md=html.escape(cert_md),
+            downloads=downloads,
+        )
+    )
+    return "\n".join(parts)
+
+
+_PAGE_SCRIPT = """
+document.getElementById('tl-twin').addEventListener('change', (event) => {
+  document.getElementById('tl-json-wrap').style.display =
+    event.target.value === 'custom' ? 'block' : 'none';
+  document.querySelectorAll('.twin-card').forEach((card) => { card.classList.toggle('active', card.getAttribute('data-twin') === event.target.value); });
+});
+function tlSelectTwin(value) {
+  const select = document.getElementById('tl-twin');
+  if (select) { select.value = value; select.dispatchEvent(new Event('change')); }
+  document.querySelectorAll('.twin-card').forEach((card) => {
+    card.classList.toggle('active', card.getAttribute('data-twin') === value);
+  });
+}
+document.querySelectorAll('.twin-card').forEach((card) => {
+  card.addEventListener('click', () => tlSelectTwin(card.getAttribute('data-twin')));
+});
+function tlLog(message) {
+  const log = document.getElementById('tl-log');
+  if (!log) { return; }
+  const line = document.createElement('div');
+  line.textContent = new Date().toISOString().slice(11, 19) + ' ' + message;
+  log.appendChild(line);
+  while (log.children.length > 40) { log.removeChild(log.firstChild); }
+}
+async function tlPoll(jobId, total) {
+  const status = document.getElementById('tl-status');
+  for (;;) {
+    await new Promise((r) => setTimeout(r, 2000));
+    let data;
+    try {
+      const response = await fetch('/dashboard/threat-lab/api/jobs/' + jobId);
+      data = await response.json();
+    } catch (err) {
+      status.textContent = 'Status check failed, retrying…';
+      continue;
+    }
+    if (data.state === 'done') {
+      status.textContent = 'Done: ' + total + '/' + total + ' playbooks.'; tlLog('Done: ' + total + '/' + total + ' playbooks.');
+      tlProgress(total, total, null);
+      tlToggleCancel(null);
+      window.location.href = '/dashboard/threat-lab?job=' + jobId;
+      return;
+    }
+    if (data.state === 'error') {
+      status.textContent = 'Audit failed: ' + (data.error || 'unknown error'); tlLog('Audit failed: ' + (data.error || 'unknown error'));
+      tlToggleCancel(null);
+      return;
+    }
+    if (data.state === 'cancelled') {
+      status.textContent = 'Audit cancelled after ' + (data.done || 0) + '/' + total + ' playbooks.'; tlLog('Audit cancelled after ' + (data.done || 0) + '/' + total + ' playbooks.');
+      tlToggleCancel(null);
+      return;
+    }
+    status.textContent = 'Running ' + (data.done || 0) + ' / ' + total
+      + (data.eta_seconds != null ? ' · ~' + data.eta_seconds + 's left' : '');
+    tlProgress(data.done || 0, total, data.eta_seconds); tlLog('Running ' + (data.done || 0) + ' / ' + total + ' playbooks.');
+  }
+}
+function tlProgress(done, total, eta) {
+  const bar = document.getElementById('tl-progress');
+  const label = document.getElementById('tl-progress-label');
+  if (!bar) { return; }
+  bar.max = total;
+  bar.value = done;
+  if (label) {
+    label.textContent = 'Running ' + done + ' / ' + total
+      + (eta != null ? ' · ~' + eta + 's left' : '');
+  }
+}
+function tlToggleCancel(jobId) {
+  const btn = document.getElementById('tl-cancel');
+  if (!btn) { return; }
+  if (jobId) {
+    btn.style.display = '';
+    btn.onclick = async () => {
+      btn.disabled = true;
+      try {
+        await fetch('/dashboard/threat-lab/api/jobs/' + jobId, {method: 'DELETE'});
+      } catch (err) { /* poll loop reports the outcome */ }
+      btn.disabled = false;
+    };
+  } else {
+    btn.style.display = 'none';
+    btn.onclick = null;
+  }
+}
+async function tlRun(mode) {
+  const status = document.getElementById('tl-status');
+  status.textContent = 'Starting audit…'; tlLog('Starting audit…');
+  let twin = 'sample';
+  if (document.getElementById('tl-twin').value === 'custom') {
+    try {
+      twin = JSON.parse(document.getElementById('tl-twin-json').value);
+    } catch (err) {
+      status.textContent = 'Twin JSON is not valid: ' + err.message;
+      return;
+    }
+  }
+  const impact = {
+    avg_refund_value: parseFloat(document.getElementById('tl-avg').value),
+    daily_txn_volume: parseInt(document.getElementById('tl-volume').value, 10),
+    downtime_cost_per_hour: parseFloat(document.getElementById('tl-downtime').value),
+  };
+  let data;
+  try {
+    const response = await fetch('/dashboard/threat-lab/api/run', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({mode: mode, twin: twin, impact: impact}),
+    });
+    data = await response.json();
+    if (!response.ok) {
+      status.textContent = 'Could not start: ' + (data.detail || response.status);
+      return;
+    }
+  } catch (err) {
+    status.textContent = 'Request failed: ' + err.message;
+    return;
+  }
+  status.textContent = 'Running 0 / ' + data.total + ' playbooks.';
+  tlProgress(0, data.total, null);
+  tlToggleCancel(data.job_id);
+  tlPoll(data.job_id, data.total);
+}
+document.getElementById('tl-quick').addEventListener('click', () => tlRun('quick'));
+document.getElementById('tl-full').addEventListener('click', () => tlRun('full'));
+document.getElementById('tl-expanded').addEventListener('click', () => tlRun('expanded'));
+"""
+
+
+def render_threat_lab_page(
+    audit: dict[str, Any] | None = None,
+    job_id: str | None = None,
+    notice: str | None = None,
+) -> str:
+    """Render the full Threat Lab page (safe with no audit yet)."""
+    notice_html = (
+        f'<p class="status bad">{html.escape(notice)}</p>' if notice else ""
+    )
+    body = _render_form()
+    if audit is not None:
+        body += _render_results(audit, job_id)
+    elif job_id:
+        body += (
+            '<section class="card" aria-label="Audit status">'
+            "<h2>Audit running…</h2>"
+            '<p class="muted">Results appear here when the run finishes.</p>'
+            "</section>"
+        )
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KryomShield Threat Lab</title>
+  <link rel="stylesheet" href="/dashboard/style.css">
+  <style>{_PAGE_STYLE}</style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo">KRYOMSHIELD</span>
+      <span class="tagline">Advanced Threat Lab</span>
+    </div>
+    <div class="topbar-right">
+      <button type="button" class="ghost" onclick="window.location.href='/dashboard'">Back</button>
+    </div>
+  </header>
+  <main>
+    <h1>KryomShield Advanced Threat Lab</h1>
+    <p class="tagline">Twin pe attack, production pe nahi</p>
+    <div class="warn-banner"><strong>Warning:</strong> Only twin, authorized testing only.
+    Audits run on local twin copies via FullAuditRunner — never production.</div>
+    {notice_html}
+    {body}
+  </main>
+  <script>{_PAGE_SCRIPT}</script>
+</body>
+</html>
+"""
+
+>>>>>>> origin/main
 _JOBS: dict[str, dict[str, Any]] = {}
 _JOBS_LOCK = threading.Lock()
 

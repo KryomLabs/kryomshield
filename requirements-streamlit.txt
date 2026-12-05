@@ -1,0 +1,10 @@
+# Optional legacy Streamlit dashboard (app/dashboard.py, deprecated).
+# NOT installed in the production Docker image: the FastAPI app never
+# imports Streamlit (only the standalone legacy script does, and
+# /streamlit redirects to the web dashboard). Install locally with:
+#   pip install -r requirements.txt -r requirements-streamlit.txt
+#   streamlit run app/dashboard.py
+# Modern maintained release line compatible with Python 3.13
+# (tornado>=6); the ancient streamlit/tornado<6 chain must never
+# return to production requirements.
+streamlit>=1.44,<2

@@ -1,0 +1,45 @@
+# KryomShield SECURE PRODUCTION profile.
+# Usage (secrets come from the host environment or a secrets manager;
+# nothing secret is stored in this file):
+#   AGENTSHIELD_API_KEY=... KRYOMSHIELD_TIER=enterprise \
+#     docker compose -f docker-compose.prod.yml up -d --build
+# Startup FAILS CLOSED when AGENTSHIELD_API_KEY is missing: the
+# ${...:?} expansions abort Compose, and the app additionally refuses
+# to start with production auth misconfigured.
+services:
+  api:
+    build: .
+    environment:
+      AGENTSHIELD_ENV: production
+      AGENTSHIELD_API_KEY: ${AGENTSHIELD_API_KEY:?AGENTSHIELD_API_KEY is required for production}
+      KRYOMSHIELD_TIER: ${KRYOMSHIELD_TIER:-enterprise}
+      REDIS_URL: redis://redis:6379/0
+      KRYOMSHIELD_MASTER_KEY: ${KRYOMSHIELD_MASTER_KEY:-}
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - kryom-data:/srv/agentshield/data
+    depends_on:
+      - redis
+    mem_limit: 1g
+    cpus: 1.0
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    expose:
+      - "6379"
+    volumes:
+      - kryom-redis:/data
+    restart: unless-stopped
+
+volumes:
+  kryom-data:
+  kryom-redis:

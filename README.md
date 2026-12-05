@@ -3,7 +3,11 @@
 **Full Red Team Operation for AI Agents — Attacker, Auditor, Fixer.**
 
 [![CI](https://github.com/KryomLabs/kryomshield/actions/workflows/ci.yml/badge.svg)](https://github.com/KryomLabs/kryomshield/actions)
+<<<<<<< HEAD
 ![Tests](https://img.shields.io/badge/tests-1703%20collected-blue)
+=======
+![Tests](https://img.shields.io/badge/tests-1276%20passed-brightgreen)
+>>>>>>> origin/main
 ![Playbooks](https://img.shields.io/badge/playbooks-500%2B-blue)
 ![Commits](https://img.shields.io/badge/commits-172-orange)
 ![Python](https://img.shields.io/badge/python-3.13-blue)
@@ -158,6 +162,7 @@ Enterprise adds: air-gapped bundle. Fix support available per plan. No SLA is cu
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
+<<<<<<< HEAD
 1703 tests are currently collected (`pytest --collect-only`).
 Latest developer-verified full runs: Phase 5, 1331 passed; Phase 6,
 1339 passed (29 focused Phase 4/5/6 tests included); console rebuild
@@ -175,6 +180,9 @@ Details:
 docs/PHASE_7_TEST_REPORT.md, docs/ORGANIZATION_TEST_REPORT.md,
 AUDIT_REPORT.md addenda.
 Single file:
+=======
+1276 passed, 0 failed. Single file:
+>>>>>>> origin/main
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest tests/tests/test_p0_fixes.py -q
