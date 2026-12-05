@@ -7,7 +7,7 @@
 # they are kept pinned for test/tooling compatibility only.
 fastapi==0.135.2
 starlette==1.0.0
-uvicorn>=0.34,<1
+uvicorn>=0.55.0,<1
 pydantic>=2.10,<3
 pytest>=8,<10
 httpx>=0.28,<1
