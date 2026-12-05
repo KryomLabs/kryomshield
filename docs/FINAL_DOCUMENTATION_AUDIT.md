@@ -8,6 +8,9 @@
 > [FINAL_MODULE_OWNERSHIP.md](FINAL_MODULE_OWNERSHIP.md),
 > [FINAL_ACCEPTANCE_CRITERIA.md](FINAL_ACCEPTANCE_CRITERIA.md),
 > [FINAL_RISK_REGISTER.md](FINAL_RISK_REGISTER.md).
+> NOTE (2026-12-01): `main.py:NNN` refs in this historical record are
+> pre Phase-0 split. Current map: handlers live in `app/*_api.py`
+> routers, guards in `app/auth.py`; `app/main.py` is 462 lines.
 > No application code, test, database, dependency, or git state was changed
 > for this audit. Shell access was unavailable; every shell-dependent fact is
 > marked NEEDS VERIFICATION. The 226-passed test result is owner-reported,
