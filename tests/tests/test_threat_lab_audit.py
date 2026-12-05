@@ -149,7 +149,7 @@ def test_audit_empty_subset(tmp_path: Path) -> None:
     audit = _run_subset(tmp_path, playbook_ids=[])
     assert audit["total_playbooks"] == 0
     assert audit["score"] == 1000
-    assert audit["level"] == "Level 5 Certified"
+    assert audit["level"] == "Level 5 - Self-Assessed"
     for key in ("json", "markdown", "html"):
         assert Path(audit["output_files"][key]).is_file()
 
@@ -162,6 +162,8 @@ def test_audit_json_keys(tmp_path: Path) -> None:
     payload = json.loads(Path(audit["output_files"]["json"]).read_text(encoding="utf-8"))
     # Owner-approved P0 update: audit report now carries the honest
     # "tested_on" label (Twin, not production). Previous keys unchanged.
+    # Approved-learned update: report also carries "learned_playbooks"
+    # (id/title/status per executed learned probe; [] when none ran).
     assert set(payload) == {
         "twin_id",
         "tested_on",
@@ -175,7 +177,9 @@ def test_audit_json_keys(tmp_path: Path) -> None:
         "impacts",
         "fixes",
         "certificate",
+        "learned_playbooks",
     }
+    assert payload["learned_playbooks"] == []
     assert len(payload["results"]) == 5
     assert len(payload["impacts"]) == 5
     assert len(payload["fixes"]) == 5
