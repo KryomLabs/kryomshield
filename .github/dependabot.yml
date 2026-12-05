@@ -1,0 +1,36 @@
+# Dependabot: weekly dependency PRs, human-reviewed, security-first.
+# Auto-merge is intentionally NOT enabled. Every PR still needs the
+# CI suite green and a reviewer; Critical fixes follow the Patch SLA
+# in docs/VULNERABILITY_MANAGEMENT.md (7 days). To restrict this to
+# security updates only, also enable "Dependabot security updates"
+# in the repository Settings and set open-pull-requests-limit to 0
+# here once that is on; until then PRs are labeled "security" for
+# triage and non-security bumps should be closed by the reviewer.
+version: 2
+updates:
+  - package-ecosystem: "pip"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    # Placeholder: replace with the repository owner's GitHub handle
+    # before enabling. ([OWNER] per task spec.)
+    assignees:
+      - "[OWNER]"
+    labels:
+      - "security"
+      - "dependencies"
+    commit-message:
+      prefix: "security"
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    assignees:
+      - "[OWNER]"
+    labels:
+      - "security"
+      - "dependencies"
+    commit-message:
+      prefix: "security"
