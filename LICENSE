@@ -1,0 +1,83 @@
+DRAFT - Requires review by qualified legal counsel before use.
+Ownership to be confirmed by counsel after company registration.
+
+# KryomShield Proprietary Commercial License
+
+Copyright (c) 2026 Govind Sampatrao Kadam. All rights reserved.
+
+## Ownership and Brand
+
+KryomShield is a product of the KryomLabs brand. KryomLabs is currently an unregistered trade name / brand operated by Govind Sampatrao Kadam, and is not yet a registered company. All intellectual property rights in KryomShield are owned by Govind Sampatrao Kadam as an individual until assigned.
+
+## Future Assignment
+
+Upon incorporation of KryomLabs as a registered company (e.g. KryomLabs Pvt. Ltd.), all rights in KryomShield will be assigned to that company by a written assignment. Until then, this License is granted by Govind Sampatrao Kadam.
+
+This license governs KryomShield (the "Software"), offered by
+Govind Sampatrao Kadam (operating as KryomLabs (brand), "we") as a
+hosted service (SaaS) or as a self-hosted deployment, under a
+purchased plan. Govind Sampatrao Kadam (operating as KryomLabs) is
+the contracting party until assignment under Future Assignment
+above.
+
+## 1. Grant
+
+Govind Sampatrao Kadam (operating as KryomLabs) grants the customer a limited, non-exclusive,
+non-transferable, revocable license to access and use the Software
+for its internal business purposes, only for the plan, seats,
+tenants, and term purchased. No other rights are granted.
+
+## 2. Restrictions
+
+The customer must not: (a) resell, sublicense, rent, or redistribute
+the Software or any part of it; (b) reverse engineer the Software to
+build a competing product, except where applicable law expressly
+permits it; (c) copy the Software except for backup copies needed to
+run a licensed self-hosted deployment; (d) remove or alter any
+copyright, trademark, or proprietary notice; or (e) use the Software
+to attack real systems or in any unlawful way (see TERMS.md).
+
+## 3. Ownership
+
+Govind Sampatrao Kadam (operating as KryomLabs) and his licensors
+retain all intellectual property rights in the Software, including
+code, playbooks, reports, and documentation. Customer data remains the customer's property; the
+Software only processes it as described in PRIVACY.md and DPA.md.
+
+## 4. No Warranty
+
+THE SOFTWARE IS PROVIDED "AS IS" WITHOUT WARRANTIES OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING FITNESS FOR A PARTICULAR PURPOSE, TO
+THE MAXIMUM EXTENT PERMITTED BY LAW. Simulated demos, war games, and
+loss figures in the Software are simulated and are not guarantees of
+protection, loss prevention, or regulatory compliance.
+
+## 5. Liability Limit
+
+TO THE MAXIMUM EXTENT PERMITTED BY LAW, THE TOTAL LIABILITY OF
+GOVIND SAMPATRAO KADAM (OPERATING AS KRYOMLABS) UNDER THIS LICENSE
+IS LIMITED TO THE FEES PAID FOR THE SOFTWARE IN THE [12] MONTHS
+BEFORE THE CLAIM, AND GOVIND SAMPATRAO KADAM (OPERATING AS
+KRYOMLABS) IS NOT LIABLE FOR INDIRECT, INCIDENTAL, OR
+CONSEQUENTIAL DAMAGES.
+
+## 6. Termination
+
+This license ends when the purchased term ends. Govind Sampatrao
+Kadam (operating as KryomLabs) may terminate it immediately if
+the customer breaches Sections 2 or 3.
+On termination the customer must stop using the Software and delete
+self-hosted copies, except copies it must keep by law.
+
+## 7. Governing Law
+
+This license is governed by the laws of [GOVERNING_LAW], and the
+courts of [GOVERNING_LAW] have exclusive jurisdiction, unless a
+signed customer agreement states otherwise.
+
+## 8. Contact
+
+Questions: [SUPPORT_EMAIL]. Legal entity: Govind Sampatrao
+Kadam (operating as KryomLabs), [OWNER_ADDRESS]. This DRAFT has
+no effect until reviewed and adopted by Govind Sampatrao Kadam
+(operating as KryomLabs) after qualified legal counsel review.
