@@ -1,4 +1,10 @@
-"""Enterprise value engine tests: tiers, monitor, ROI, trust, panel."""
+"""Enterprise value engine tests: tiers, monitor, ROI, trust.
+
+The classic enterprise panel (ROI calculator, monitor table) was
+deleted 2026-12-02 with the old page; its URL redirects to the
+console. The pricing/ROI/monitor engines below are backend logic
+and stay pinned.
+"""
 
 from __future__ import annotations
 
@@ -6,6 +12,7 @@ from datetime import date
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 
 from agentshield.threat_lab import (
     AlertEngine,
@@ -22,11 +29,10 @@ from agentshield.threat_lab import (
     schedule_scan,
     verify_chain,
 )
+from app.main import app
 from app.threat_lab_page import run_quick_demo
 
-APP_JS = Path("app/dashboard_web/app.js").read_text(encoding="utf-8")
-STYLE_CSS = Path("app/dashboard_web/style.css").read_text(encoding="utf-8")
-INDEX_HTML = Path("app/dashboard_web/index.html").read_text(encoding="utf-8")
+client = TestClient(app)
 
 
 def _audit(tmp_path: Path) -> dict:
@@ -58,8 +64,11 @@ def test_tier_fields_complete() -> None:
         assert tier["scans_per_year"] >= 1
         assert isinstance(tier["deliverables"], list)
         assert len(tier["deliverables"]) >= 4
-    assert get_tier("growth")["fix_sla_days"] == 7
-    assert get_tier("enterprise")["fix_sla_days"] == 1
+    # Owner decision (Final Audit P0): no fix SLA is offered until
+    # SLA v1 sign-off, so fix_sla_days is null for every tier.
+    assert get_tier("growth")["fix_sla_days"] is None
+    assert get_tier("enterprise")["fix_sla_days"] is None
+    assert get_tier("startup")["fix_sla_days"] is None
 
 
 def test_unknown_tier_rejected() -> None:
@@ -246,53 +255,12 @@ def test_monitor_scan_logged(tmp_path: Path) -> None:
 # --- Dashboard enterprise panel ---
 
 
-def test_enterprise_panel_html() -> None:
-    for needle in (
-        'id="enterprise-panel"',
-        'data-card-id="enterprise-panel"',
-        "Enterprise Value",
-        "tier-selector",
-        'data-tier="startup"',
-        'data-tier="growth"',
-        'data-tier="enterprise"',
-        'id="enterprise-price"',
-        'id="enterprise-deliverables"',
-        'id="roi-breach-cost"',
-        'id="roi-result"',
-        'id="roi-bar-audit"',
-        'id="roi-bar-breach"',
-        'id="monitor-table"',
-        'id="monitor-rows"',
-        "Score Trend",
-        "#enterprise-panel",
-    ):
-        assert needle in INDEX_HTML, needle
+def test_enterprise_panel_retired_redirects() -> None:
+    """Classic enterprise panel deleted 2026-12-02: URL redirects.
 
-
-def test_enterprise_panel_js_css() -> None:
-    for needle in (
-        "TIER_CATALOG",
-        "initEnterprisePanel",
-        "setEnterpriseTier",
-        "calcROI",
-        "loadMonitorTable",
-        "recordScoreHistory",
-        "kryomshield_score_history",
-        "formatINR",
-    ):
-        assert needle in APP_JS, needle
-    for needle in (
-        ".enterprise-grid",
-        ".tier-selector",
-        ".tier-btn",
-        ".roi-bars",
-        ".roi-fill",
-    ):
-        assert needle in STYLE_CSS, needle
-
-
-def test_enterprise_tier_prices_match_json() -> None:
-    for tier in load_pricing_tiers():
-        assert str(tier["price_inr"]) in APP_JS, tier["id"]
-    assert "1000000" in APP_JS
-    assert "10000000" in APP_JS
+    The ROI calculator and browser-history monitor table were
+    deliberately NOT migrated (parity doc: NOT NEEDED / dropped).
+    """
+    response = client.get("/dashboard", follow_redirects=False)
+    assert response.status_code == 302
+    assert response.headers["location"] == "/dashboard/console"
