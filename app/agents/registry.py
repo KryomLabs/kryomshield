@@ -6,10 +6,11 @@ scan. Endpoint URLs are SSRF-guarded: only ``http``/``https``
 cloud metadata address is always blocked, and private/loopback
 addresses are blocked outside local development and test runs.
 
-Agent API keys are encrypted with a machine-local secret (stored
-beside the database file with mode 600) before they reach SQLite,
-and only masks like ``sk-****1234`` are ever returned, logged, or
-rendered. Full keys never touch the database, logs, or API output.
+Agent API keys are encrypted with AES-256-GCM (versioned ``v1:``
+envelopes, see :mod:`app.agents.key_crypto`) before they reach
+SQLite, and only masks like ``sk-****1234`` are ever returned,
+logged, or rendered. Legacy XOR ciphertext is read only through
+the explicit migration path. Full keys never touch logs or output.
 """
 
 from __future__ import annotations
@@ -211,11 +212,9 @@ def encrypt_api_key(api_key: str, context: str) -> str:
     """
     if not api_key:
         return ""
-    secret = _load_or_create_secret()
-    plain = api_key.encode("utf-8")
-    stream = _keystream(len(plain), secret, context)
-    cipher = bytes(byte ^ pad for byte, pad in zip(plain, stream))
-    return base64.urlsafe_b64encode(cipher).decode("ascii")
+    from app.agents.key_crypto import EnvKeyProvider, encrypt
+
+    return encrypt(api_key, context, EnvKeyProvider(_secret_path()))
 
 
 def decrypt_api_key(ciphertext: str, context: str) -> str:
@@ -223,6 +222,21 @@ def decrypt_api_key(ciphertext: str, context: str) -> str:
 
     The plain key is returned to the caller and must never be
     logged, stored, or placed in API output.
+    """
+    if not ciphertext:
+        return ""
+    from app.agents.key_crypto import EnvKeyProvider, decrypt, is_legacy
+
+    if not is_legacy(ciphertext):
+        return decrypt(ciphertext, context, EnvKeyProvider(_secret_path()))
+    return decrypt_legacy_api_key(ciphertext, context)
+
+
+def decrypt_legacy_api_key(ciphertext: str, context: str) -> str:
+    """Decrypt pre-AEAD (XOR) ciphertext. Migration path only.
+
+    New encryptions never use this scheme; it exists so existing
+    records can be read once and migrated to v1 envelopes.
     """
     if not ciphertext:
         return ""
