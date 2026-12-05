@@ -316,28 +316,21 @@ def test_board_report_pdf() -> None:
 # --- Dashboard panel -------------------------------------------------------------
 
 
-def test_dashboard_contains_runtime_panel() -> None:
-    page = client.get("/dashboard")
-    assert page.status_code == 200
-    for needle in (
-        'id="runtime-live-panel"',
-        'data-card-id="runtime-live-panel"',
-        "Runtime Live",
-        "[SIMULATED - DEMO]",
-        'id="runtime-call-btn"',
-        'id="runtime-kill-btn"',
-        'id="runtime-reset-btn"',
-        'id="runtime-board-btn"',
-        'id="runtime-events-rows"',
-    ):
-        assert needle in page.text, needle
-    script = client.get("/dashboard/app.js")
+def test_console_contains_runtime_panel() -> None:
+    """Runtime sandbox migrated to console screen 13 (parity item 2)."""
+    page = client.get("/dashboard", follow_redirects=False)
+    assert page.status_code == 302
+    assert page.headers["location"] == "/dashboard/console"
+    script = client.get("/dashboard/console-views-defense.js")
     assert script.status_code == 200
     for needle in (
-        "initRuntimePanel",
-        "runtimeCallTool",
+        "Runtime Live Sandbox",
+        "Call Tool",
+        "Engage Kill-Switch",
+        "Board Report",
         "/api/runtime/tool-call",
-        "kryomshield_api_key",
+        "/api/runtime/kill",
+        "/api/runtime/reset",
     ):
         assert needle in script.text, needle
 
