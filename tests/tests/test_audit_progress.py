@@ -149,15 +149,19 @@ def test_job_status_has_eta_key(tmp_path: Path, monkeypatch) -> None:
 
 
 def test_progress_ui_elements_present() -> None:
+    """Progress + cancel UI now lives in the console Threat Lab view."""
+    view = Path("app/dashboard_web/console-views-redteam.js").read_text(
+        encoding="utf-8"
+    )
     for needle in (
+        'Views["threat-lab"]',
         'id="tl-progress"',
         'id="tl-progress-label"',
         'id="tl-cancel"',
         "tlProgress",
-        "tlToggleCancel",
         "eta_seconds",
-        "Running ' + (data.done",
         "cancelled",
-        "method: 'DELETE'",
+        "/api/threat-lab/run",
+        "/api/threat-lab/jobs/",
     ):
-        assert needle in PAGE_SOURCE, needle
+        assert needle in view, needle
