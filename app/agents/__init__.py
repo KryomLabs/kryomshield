@@ -27,12 +27,15 @@ from app.agents.registry import (
     record_test_result,
     validate_endpoint_url,
 )
+from app.agents import autogen_adapter, crewai_adapter, openai_agents_adapter
 
 __all__ = [
     "AGENT_TEST_TIMEOUT_SECONDS",
     "AgentValidationError",
     "HttpAgent",
+    "autogen_adapter",
     "create_agent",
+    "crewai_adapter",
     "decrypt_api_key",
     "delete_agent",
     "encrypt_api_key",
@@ -40,6 +43,7 @@ __all__ = [
     "is_mock_endpoint",
     "list_agents",
     "normalize_auth_type",
+    "openai_agents_adapter",
     "record_scan_result",
     "record_test_result",
     "reset_client_factory",
