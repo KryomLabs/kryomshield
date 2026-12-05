@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KryomShield Console</title>
+<link rel="stylesheet" href="/dashboard/console.css?v=20261202-5">
+</head>
+<body>
+<nav class="console-side" id="side-nav" aria-label="Console modules"></nav>
+<div class="console-main">
+  <header class="console-top">
+    <button class="btn sm" type="button" id="top-menu" aria-label="Toggle sidebar">Menu</button>
+    <span class="top-title" id="top-title">Console</span>
+    <form class="top-search" id="top-search-form" role="search">
+      <input id="top-search" type="search" placeholder="Search assets, incidents, findings (tenant)" aria-label="Global search">
+      <button class="btn sm" type="submit">Search</button>
+    </form>
+    <span class="top-sep"></span>
+    <select class="top-select" id="top-org" aria-label="Organization"></select>
+    <a class="btn sm" id="top-org-profile" href="#/organization-profile" title="Open Organization Profile">Profile</a>
+    <span class="top-plan" id="top-plan" style="display:none" title="Current organization plan"></span>
+    <select class="top-select" id="top-env" aria-label="Environment">
+      <option>production</option>
+      <option>staging</option>
+      <option>development</option>
+    </select>
+    <span class="top-sep"></span>
+    <button class="btn sm" type="button" id="top-key" aria-label="Dashboard key">Key</button>
+    <button class="btn sm" type="button" id="top-auth" aria-label="Sign in or out">Sign in</button>
+    <button class="btn sm bell" type="button" id="top-bell" aria-label="Notifications">Alerts<span class="bell-count" id="bell-count" style="display:none">0</span></button>
+    <span class="avatar" id="top-avatar" title="Profile">?</span>
+  </header>
+  <div id="top-drop-root" style="display:none"></div>
+  <main class="console-view" id="view" tabindex="-1"></main>
+</div>
+<div id="drawer-root"></div>
+<script src="/dashboard/console-api.js?v=20261202-5"></script>
+<script src="/dashboard/console-ui.js?v=20261202-5"></script>
+<script src="/dashboard/console-views-command.js"></script>
+<script src="/dashboard/console-views-twin.js"></script>
+<script src="/dashboard/console-views-redteam.js"></script>
+<script src="/dashboard/console-views-defense.js"></script>
+<script src="/dashboard/console-views-intel.js"></script>
+<script src="/dashboard/console-views-gov.js"></script>
+<script src="/dashboard/console-views-onboard.js"></script>
+<script src="/dashboard/console-views-org.js"></script>
+<script src="/dashboard/live-attack-demo.js?v=20261202-6"></script>
+<script src="/dashboard/trust-center.js?v=20261202-7"></script>
+<script src="/dashboard/predictive-healing.js?v=20261202-8"></script>
+<script src="/dashboard/passport.js?v=20261202-9"></script>
+<script src="/dashboard/board-report.js?v=20261202-10"></script>
+<script src="/dashboard/threat-intel.js?v=20261202-11"></script>
+<script src="/dashboard/red-blue-war.js?v=20261202-12"></script>
+<script src="/dashboard/support.js?v=20261202-14"></script>
+<script src="/dashboard/identity.js?v=20261202-15"></script>
+<script src="/dashboard/reliability.js?v=20261202-16"></script>
+<script src="/dashboard/compliance-evidence.js?v=20261202-17"></script>
+<script src="/dashboard/vulnerabilities.js?v=20261202-18"></script>
+<script src="/dashboard/console.js"></script>
+</body>
+</html>
