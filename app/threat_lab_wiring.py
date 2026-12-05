@@ -1,25 +1,12 @@
 """Dashboard <-> Threat Lab wiring: last-audit source of truth + map API.
 
-Step-1 route inspection report (why the dashboard showed 404/empty):
-- app/main.py builds ONE app (``app = FastAPI(...)``) served as
-  ``uvicorn app.main:app``; dashboard routes are direct
-  ``@app.get("/dashboard...")`` handlers, no APIRouter, no mounts,
-  no catch-all, so nothing shadows ``/dashboard/threat-lab``.
-- app/threat_lab_page.py ``register_routes(app)`` (called at main.py
-  import time) registers exactly ``/dashboard/threat-lab`` plus the
-  ``/dashboard/threat-lab/api/...`` job APIs, idempotently.
-- app/dashboard_web/index.html ``#threat-lab-btn`` navigates to
-  ``/dashboard/threat-lab`` -- the same path.
-- So there is NO path mismatch in the current code: button, route,
-  and registration all agree, and ``test_page_route`` already pins
-  GET /dashboard/threat-lab to 200. A 404 for that path means the
-  running server predates the Threat Lab wiring (stale process):
-  restart uvicorn from this checkout. This module makes the wiring
-  robust anyway: a ``/threat-lab`` alias, bytes-Response HTML (the
-  ``_dashboard_file`` convention, avoiding the streaming path that
-  hangs under BodySizeLimitMiddleware + old ASGI transports), one
-  last-audit store feeding the threat map, deduped agent rows, and
-  a dashboard Quick Demo action when no audit has run yet.
+The classic server-rendered page was retired: ``/dashboard/threat-lab``
+and ``/threat-lab`` now 302 to the console ``#/threat-lab`` view, and
+console runs arrive through the session-authed ``/api/threat-lab/*``
+API (``app/threatlab_api.py``). This module keeps feeding every
+consumer of finished audits: one last-audit store (memory + file),
+the threat-map payload, and deduped agent rows. The legacy
+dashboard-key job APIs stay as the tested engine path.
 """
 
 from __future__ import annotations
