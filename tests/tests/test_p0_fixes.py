@@ -35,8 +35,7 @@ from app.threat_lab_page import (
 
 client = TestClient(app)
 
-APP_JS = Path("app/dashboard_web/app.js").read_text(encoding="utf-8")
-STYLE_CSS = Path("app/dashboard_web/style.css").read_text(encoding="utf-8")
+WEB = Path("app/dashboard_web")
 
 
 @pytest.fixture(autouse=True)
@@ -135,27 +134,18 @@ def test_dashboard_routes_carry_auth_dependency() -> None:
 # --- P0-2: simulated feed labeling + Live/Demo toggle ---
 
 
-def test_simulated_label_present() -> None:
-    assert "[SIMULATED - DEMO]" in APP_JS
-    assert "badge simulated" in APP_JS
-    assert ".badge.simulated" in STYLE_CSS
-    assert "tile-threat-dot simulated" in APP_JS or ".simulated" in APP_JS
+def test_simulated_label_present_in_console() -> None:
+    """SIMULATED badges survive on the console (twin-only sims)."""
+    redteam = (WEB / "console-views-redteam.js").read_text(encoding="utf-8")
+    assert "SIMULATED" in redteam
+    assert "TWIN-ONLY" in redteam
 
 
-def test_feed_mode_toggle_default_live() -> None:
-    for needle in (
-        "feed-mode-live",
-        "feed-mode-demo",
-        "Live Mode",
-        "Demo Mode",
-        "setFeedMode",
-        "isDemoMode",
-        "initFeedModeToggle",
-        "stopLiveThreatSimulation",
-        "feedDemoMode = false",
-        "if (!isDemoMode())",
-    ):
-        assert needle in APP_JS, needle
+def test_old_dashboard_redirects_to_console() -> None:
+    """Classic page (with its Live/Demo toggle) deleted: URL redirects."""
+    response = client.get("/dashboard", follow_redirects=False)
+    assert response.status_code == 302
+    assert response.headers["location"] == "/dashboard/console"
 
 
 # --- P0-3: expanded 432 wired to the runner ---
@@ -225,7 +215,7 @@ def test_certificate_has_signature_hash(tmp_path: Path) -> None:
 
 def test_certificate_markdown_honest() -> None:
     text = CertificateGenerator().generate_markdown(
-        {"score": 1000, "level": "Level 5 Certified"},
+        {"score": 1000, "level": "Level 5 - Self-Assessed"},
         ["TL-MAC-011"],
         [],
         "twin-1",
@@ -261,9 +251,13 @@ def test_twin_label_everywhere(tmp_path: Path) -> None:
         encoding="utf-8"
     )
     assert "Twin (not production)" in html_text
-    page = client.get("/dashboard/threat-lab").text
-    assert "Full Audit Expanded (500+ playbooks)" in page
-    assert "Tested on Twin, not production" in APP_JS
+    direct = TestClient(app, follow_redirects=False)
+    moved = direct.get("/dashboard/threat-lab")
+    assert moved.status_code == 302
+    assert moved.headers["location"] == "/dashboard/console#/threat-lab"
+    redteam = client.get("/dashboard/console-views-redteam.js").text
+    assert "Full Audit Expanded (500+ playbooks)" in redteam
+    assert "tenant digital twin" in redteam
 
 
 def test_real_connector_disabled_by_default() -> None:
@@ -368,8 +362,8 @@ def test_compliance_from_last_audit(tmp_path: Path) -> None:
     for key in ("soc2_pct", "iso_pct", "gdpr_pct"):
         assert 0.0 <= payload[key] <= 100.0
     assert payload["scans"][0]["playbook_id"].startswith("TL-")
-    assert "Not yet audited" in APP_JS
-    assert "setComplianceLabel" in APP_JS
+    org = client.get("/dashboard/console-views-org.js").text
+    assert "not yet audited" in org
 
 
 def test_compliance_scan_evidence_unchanged() -> None:
