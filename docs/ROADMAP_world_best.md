@@ -5,6 +5,13 @@ Principle: fix trust and access first (Phase A), then depth (Phase B), then moat
 (Phase C). No rewrites of working code — every phase extends current modules.
 
 Conventions: **Files** = touch list. **Done when** = observable outcome.
+
+> NOTE (2026-12-01, post Phase-0 router split): `app/main.py` line refs in
+> this historical record are pre-split. Map: settings→`app/settings_api.py`,
+> scans/reports→`app/scans_api.py`, policies/tiers→`app/policy_api.py`,
+> gateway→`app/gateway_api.py`, judge/evidence→`app/judge_api.py`,
+> agents→`app/agents_api.py`, dashboard→`app/dashboard_api.py`,
+> guards→`app/auth.py`. `app/main.py` is now 462 lines.
 **Verify** = exact command or check. Effort: S/M/L per task.
 
 ---
