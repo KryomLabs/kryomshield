@@ -3,11 +3,11 @@
 **Full Red Team Operation for AI Agents — Attacker, Auditor, Fixer.**
 
 [![CI](https://github.com/KryomLabs/kryomshield/actions/workflows/ci.yml/badge.svg)](https://github.com/KryomLabs/kryomshield/actions)
-![Tests](https://img.shields.io/badge/tests-1266%20passed-brightgreen)
+![Tests](https://img.shields.io/badge/tests-1703%20collected-blue)
 ![Playbooks](https://img.shields.io/badge/playbooks-500%2B-blue)
 ![Commits](https://img.shields.io/badge/commits-172-orange)
 ![Python](https://img.shields.io/badge/python-3.13-blue)
-![License](https://img.shields.io/badge/license-Proprietary%20%E2%80%94%20KryomLabs-lightgrey)
+[![License](https://img.shields.io/badge/license-Proprietary%20%E2%80%94%20Govind%20Sampatrao%20Kadam-lightgrey)](LICENSE)
 
 **What is KryomShield?** A red-team platform that attacks a **Twin** (a safe
 test copy of your AI agent system), measures the damage in rupees, hands you
@@ -124,13 +124,15 @@ From `agentshield/threat_lab/pricing_tiers.json`:
 
 | Plan | Price | Playbooks | Systems | Scans/year | Fix SLA | New in this release |
 |---|---|---|---|---|---|---|
-| Startup Audit | 10L one-time | 73 | 1 | 1 + 1 re-test | Best effort | Evidence manifest + board report PDF |
-| Growth Protection | 25L quarterly | 200+ | 5 | 52 (weekly) | 7 days | Runtime Core + taint + LangGraph + MCP proxy |
-| Enterprise Shield | 1Cr yearly | 500+ | Unlimited | 365 (daily) | 24 hours | Air-gapped bundle + verify.py, daily scans |
+| Startup Audit | 10L one-time | 73 | 1 | 1 + 1 re-test | No SLA offered (see SLA.md) | Evidence manifest + board report PDF |
+| Growth Protection | 25L quarterly | 200+ | 5 | 52 (weekly) | No SLA offered (see SLA.md) | Runtime Core + taint + LangGraph + MCP proxy |
+| Enterprise Shield | 1Cr yearly | 500+ | Unlimited | 365 (daily) | No SLA offered (see SLA.md) | Air-gapped bundle + verify.py, daily scans |
+
+SLA v1 exists as DRAFT, requires owner sign-off before offering. Support is business-hours only.
 
 Startup delivers: Rs report, Fix Kit, Signed Certificate, 1 re-test.
-Growth adds: board report, DPDP + RBI + SEBI + EU AI Act + NIST coverage.
-Enterprise adds: dedicated red team, legal cover docs, investor trust badge.
+Growth adds: board report. Evidence mapped to DPDP, RBI, SEBI, EU AI Act, NIST frameworks. This is mapping, not regulatory certification.
+Enterprise adds: air-gapped bundle. Fix support available per plan. No SLA is currently offered until owner sign-off. See SLA.md (SLA v1).
 
 ---
 
@@ -156,7 +158,23 @@ Enterprise adds: dedicated red team, legal cover docs, investor trust badge.
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-1266 passed, 0 failed. Single file:
+1703 tests are currently collected (`pytest --collect-only`).
+Latest developer-verified full runs: Phase 5, 1331 passed; Phase 6,
+1339 passed (29 focused Phase 4/5/6 tests included); console rebuild
+1401 passed; console UI fixes (icons, map, orgs, plans, session)
+1426 passed; tile-policy fix 1427 passed; org profile page 1443
+passed; parity migration (10 features) 1453
+passed; old dashboards deleted (console single truth) 1405 passed;
+final premium plans + leads inbox 1411 passed; personal Admin
+signup + old company org cleanup 1417 passed; Admin Command Center
++ Direct payment flow 1428 passed; login repair (500 fix + no demo)
+1433 passed; Threat Lab migration (classic retired, console owns it)
+1439 passed; self-learning engine 1463 passed;
+approved-learned execution in audits 1469 passed.
+Details:
+docs/PHASE_7_TEST_REPORT.md, docs/ORGANIZATION_TEST_REPORT.md,
+AUDIT_REPORT.md addenda.
+Single file:
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest tests/tests/test_p0_fixes.py -q
@@ -207,4 +225,9 @@ Enterprise adds: dedicated red team, legal cover docs, investor trust badge.
 
 ## Contact
 
-**KryomLabs** — https://github.com/KryomLabs/kryomshield
+**KryomLabs (brand, unregistered)** — https://github.com/KryomLabs/kryomshield
+
+Copyright (c) 2026 Govind Sampatrao Kadam. KryomShield is a product
+of the KryomLabs brand, operated by Govind Sampatrao Kadam as an
+individual (KryomLabs is not yet a registered company). See
+[LICENSE](LICENSE).
