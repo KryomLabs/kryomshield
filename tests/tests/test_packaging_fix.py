@@ -97,7 +97,19 @@ _FIXED_DEMO_TIMESTAMP = "2026-01-01T00:00:00+00:00"
 
 
 def _run_demo_evidence(output_dir: Path) -> Path:
-    """Run the demo script into ``output_dir`` (never docs/demo)."""
+    """Run the demo script into ``output_dir`` (never docs/demo).
+
+    On failure, redacted diagnostics are captured to the OS temp
+    folder (see diagnostics.py) so the next flake proves its cause.
+    No retries: the assert below still fails the test.
+    """
+    import time as _time
+
+    from agentshield.threat_lab.diagnostics import (
+        capture_failure_diagnostics,
+    )
+
+    started = _time.time()
     proc = subprocess.run(
         [
             sys.executable,
@@ -111,7 +123,14 @@ def _run_demo_evidence(output_dir: Path) -> Path:
         text=True,
         timeout=300,
     )
-    assert proc.returncode == 0, proc.stderr[-2000:]
+    if proc.returncode != 0:
+        diag = capture_failure_diagnostics(
+            "demo_evidence_subprocess", output_dir=output_dir,
+            returncode=proc.returncode, stdout=proc.stdout,
+            stderr=proc.stderr, started_at=started,
+            ended_at=_time.time())
+        assert proc.returncode == 0, (
+            f"{proc.stderr[-2000:]}\nDiagnostics: {diag}")
     return output_dir
 
 
@@ -261,10 +280,31 @@ def test_demo_script_generates_verified_manifest(tmp_path: Path) -> None:
     manifest = json.loads(
         (out / "manifest.json").read_text(encoding="utf-8")
     )
-    assert manifest["chain_verified"] is True
-    assert manifest["verdict_counts_source"] == "decisions"
-    assert (out / "board_report.json").is_file()
-    assert (out / "summary.md").is_file()
+    try:
+        assert manifest["chain_verified"] is True
+        assert manifest["verdict_counts_source"] == "decisions"
+        assert (out / "board_report.json").is_file()
+        assert (out / "summary.md").is_file()
+    except AssertionError:
+        # Diagnostics only (no retry, no masking): record the
+        # failure shape so the next occurrence proves its cause.
+        import time as _time
+
+        from agentshield.threat_lab.diagnostics import (
+            capture_failure_diagnostics,
+        )
+
+        capture_failure_diagnostics(
+            "test_demo_script_generates_verified_manifest",
+            output_dir=out, returncode=None, stdout="", stderr="",
+            started_at=_time.time(), ended_at=_time.time(),
+            extra={
+                "chain_verified": manifest.get("chain_verified"),
+                "verdict_counts_source": manifest.get(
+                    "verdict_counts_source"),
+                "manifest_keys": ",".join(sorted(manifest)[:20]),
+            })
+        raise
 
 
 def test_demo_bundle_has_8_files(tmp_path: Path) -> None:
