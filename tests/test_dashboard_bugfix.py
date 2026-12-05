@@ -131,12 +131,12 @@ def test_display_target_name_unit():
     assert display_target_name(None) == ""
 
 
-def test_dashboard_shell_has_no_legacy_agent():
-    html = client.get("/dashboard").text
-    js = (ROOT / "app/dashboard_web/app.js").read_text(encoding="utf-8")
+def test_console_shell_has_no_legacy_agent():
+    shell = client.get("/dashboard/console").text
+    ui = client.get("/dashboard/console-ui.js").text
 
-    assert LEGACY not in html
-    assert CURRENT in js  # displayAgent mapping target
+    assert LEGACY not in shell
+    assert LEGACY not in ui
 
 
 def test_history_list_normalizes_legacy_name():
@@ -296,13 +296,15 @@ def test_provider_label_unit():
     assert provider_label(None) == "Mock"
 
 
-def test_provider_card_format_matches_api():
-    js = (ROOT / "app/dashboard_web/app.js").read_text(encoding="utf-8")
-    html = (ROOT / "app/dashboard_web/index.html").read_text(encoding="utf-8")
+def test_provider_card_retired_redirects():
+    """Classic provider card deleted 2026-12-02: URL redirects.
 
-    assert "toFixed(2)" in js
-    assert "toFixed(6)" not in js
-    assert "<th>Status</th>" in html
+    Provider health UI moved to console screens 01 + 13 (parity
+    items 4 + 10); the /api/provider-health API above is unchanged.
+    """
+    response = client.get("/dashboard", follow_redirects=False)
+    assert response.status_code == 302
+    assert response.headers["location"] == "/dashboard/console"
 
 
 # --- Threat map, feed, trend ---
@@ -310,15 +312,14 @@ def test_provider_card_format_matches_api():
 
 def test_threat_map_empty_list_and_message():
     payload = client.get("/gateway/logs?decision=block&limit=200").json()
-    js = (ROOT / "app/dashboard_web/app.js").read_text(encoding="utf-8")
+    ui = client.get("/dashboard/console-ui.js").text
 
     assert payload["decisions"] == []
     assert payload["total"] == 0
     assert (
-        "No live threats yet - Run a scan or gateway check to see data."
-        in js
+        "No threat data yet - connect a source to see live threats" in ui
     )
-    assert "illustrative" not in js
+    assert "illustrative" not in ui
 
 
 def test_incident_feed_returns_decision_tool_time():
@@ -344,15 +345,16 @@ def test_incident_feed_returns_decision_tool_time():
 
 
 def test_feed_empty_message_copy():
-    js = (ROOT / "app/dashboard_web/app.js").read_text(encoding="utf-8")
+    command = client.get("/dashboard/console-views-command.js").text
 
-    assert "No incidents yet." in js
+    assert "No incidents stored" in command
 
 
 def test_trend_empty_message_and_data_match():
-    js = (ROOT / "app/dashboard_web/app.js").read_text(encoding="utf-8")
+    response = client.get("/dashboard", follow_redirects=False)
 
-    assert "No data for last 30 days" in js
+    assert response.status_code == 302
+    assert response.headers["location"] == "/dashboard/console"
     assert client.post("/scans", json={"scan_id": "t-1"}).status_code == 201
     assert client.post("/scans", json={"scan_id": "t-2"}).status_code == 201
 
