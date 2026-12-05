@@ -1,9 +1,10 @@
-"""End-to-end proof: dashboard -> Quick Demo -> score + certificate + fix kit.
+"""End-to-end proof: console redirect -> Quick Demo -> score + certificate + fix kit.
 
-Drives the real ASGI app over HTTP (in-process TestClient): the dashboard
-page serves, the threat map returns real stored data, a Quick Demo audit
-runs to completion, and the finished job exposes a score, a signed
-certificate, and a fix kit. No screenshots, no manual claims.
+Drives the real ASGI app over HTTP (in-process TestClient): the retired
+/dashboard URL redirects to the console, the threat map returns real
+stored data, a Quick Demo audit runs to completion, and the finished
+job exposes a score, a signed certificate, and a fix kit. No
+screenshots, no manual claims.
 """
 
 from __future__ import annotations
@@ -60,12 +61,13 @@ def _wait_done(client: TestClient, job_id: str) -> dict:
     raise AssertionError(f"job {job_id} never finished: {last!r}")
 
 
-def test_dashboard_page_serves(client: TestClient) -> None:
-    resp = client.get("/dashboard")
-    assert resp.status_code == 200
-    html = resp.text
-    assert "threat-map" in html
-    assert "Enterprise" in html or "enterprise" in html
+def test_dashboard_page_redirects_to_console(client: TestClient) -> None:
+    resp = client.get("/dashboard", follow_redirects=False)
+    assert resp.status_code == 302
+    assert resp.headers["location"] == "/dashboard/console"
+    html = client.get("/dashboard").text
+    assert 'id="view"' in html
+    assert "/dashboard/console-ui.js" in html
 
 
 def test_threat_map_returns_real_shape(client: TestClient) -> None:
