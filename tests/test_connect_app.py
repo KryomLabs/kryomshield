@@ -446,43 +446,27 @@ def test_validate_endpoint_blocks_private_in_production(monkeypatch):
 # --- Dashboard + Streamlit deprecation ---
 
 
-def test_dashboard_html_has_connect_app():
-    html = client.get("/dashboard").text
+def test_dashboard_redirects_to_console_with_registry():
+    """Classic Connect App page deleted: URL redirects; registry lives on.
 
-    for needle in (
-        "Connect App",
-        "My Agents",
-        "connect-app-btn",
-        "agents-table",
-        "Test",
-        "Scan",
-        "OpenAI",
-        "Anthropic",
-        "Gemini",
-        "xAI",
-        "Meta Muse",
-        "No agents yet",
-    ):
-        assert needle in html
-
-    from pathlib import Path as FsPath
-
-    js = (FsPath("app") / "dashboard_web" / "app.js").read_text(encoding="utf-8")
-    for needle in ("Adaptive Scan", "Delete", "/agents/", "scan-adaptive"):
-        assert needle in js
+    Agent registry UI moved to org profile S4 (parity item 7); the
+    /agents backend API above is unchanged.
+    """
+    response = client.get("/dashboard", follow_redirects=False)
+    assert response.status_code == 302
+    assert response.headers["location"] == "/dashboard/console"
+    org = client.get("/dashboard/console-views-org.js").text
+    assert "Connected App Registry" in org
 
 
-def test_streamlit_redirects_to_dashboard():
-    response = client.get("/streamlit")
+def test_streamlit_redirects_to_console():
+    response = client.get("/streamlit", follow_redirects=False)
 
-    if response.status_code == 302:
-        assert response.headers["location"] == "/dashboard"
-        followed = client.get(response.headers["location"])
-        assert followed.status_code == 200
-        assert "KRYOMSHIELD" in followed.text
-    else:
-        assert response.status_code == 200
-        assert any(r.status_code == 302 for r in response.history)
+    assert response.status_code == 302
+    assert response.headers["location"] == "/dashboard/console"
+    followed = client.get(response.headers["location"])
+    assert followed.status_code == 200
+    assert 'id="view"' in followed.text
 
 
 def test_streamlit_source_has_deprecation_banner():
