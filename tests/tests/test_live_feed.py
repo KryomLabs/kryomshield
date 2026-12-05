@@ -13,7 +13,7 @@ from app.gateway.store import reset_cache, save_decision
 from app.main import app
 
 client = TestClient(app)
-APP_JS = Path("app/dashboard_web/app.js").read_text(encoding="utf-8")
+WEB = Path("app/dashboard_web")
 
 
 @pytest.fixture(autouse=True)
@@ -86,23 +86,15 @@ def test_live_feed_route_guarded() -> None:
     raise AssertionError("/api/live-feed route missing")
 
 
-def test_dashboard_uses_event_source_with_fallback() -> None:
-    for needle in (
-        "initLiveFeed",
-        "renderLiveFeed",
-        "startLiveFeedPolling",
-        "new EventSource",
-        "/api/live-feed",
-        "/api/live-feed?once=1",
-        "3000",
-        "isDemoMode",
-    ):
-        assert needle in APP_JS, needle
+def test_dashboard_retired_redirects_to_console() -> None:
+    """Classic live-feed page deleted 2026-12-02: URL redirects."""
+    response = client.get("/dashboard", follow_redirects=False)
+    assert response.status_code == 302
+    assert response.headers["location"] == "/dashboard/console"
 
 
-def test_live_render_never_mixes_demo() -> None:
-    start = APP_JS.index("function renderLiveFeed")
-    end = APP_JS.index("function startLiveFeedPolling")
-    body = APP_JS[start:end]
-    assert "isDemoMode" in body
-    assert "SIMULATED" not in body
+def test_console_live_activity_uses_real_feed() -> None:
+    """Console screen 03 renders the merged activity feed."""
+    views = (WEB / "console-views-command.js").read_text(encoding="utf-8")
+    assert "/api/console/activity" in views
+    assert "Event Timeline" in views
