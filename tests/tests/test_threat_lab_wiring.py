@@ -41,20 +41,14 @@ def _record_demo_audit(tmp_path: Path) -> dict:
     return wiring.record_last_audit(audit)
 
 
-def test_dashboard_threat_lab_page_200() -> None:
-    response = client.get("/dashboard/threat-lab")
-    assert response.status_code == 200
-    assert "Threat Lab" in response.text
-    assert "KryomShield Advanced Threat Lab" in response.text
-    assert "text/html" in response.headers.get("content-type", "")
-    assert response.headers.get("content-type", "") != "application/json"
-
-
-def test_threat_lab_alias_200() -> None:
-    response = client.get("/threat-lab")
-    assert response.status_code == 200
-    assert "KryomShield Advanced Threat Lab" in response.text
-    assert "Quick Demo (5 playbooks)" in response.text
+def test_dashboard_threat_lab_page_redirects() -> None:
+    direct = TestClient(app, follow_redirects=False)
+    for url in ("/dashboard/threat-lab", "/threat-lab"):
+        response = direct.get(url)
+        assert response.status_code == 302, url
+        assert (
+            response.headers["location"] == "/dashboard/console#/threat-lab"
+        ), url
 
 
 def test_threat_map_empty() -> None:
@@ -179,25 +173,27 @@ def test_no_duplicate_wiring_routes() -> None:
 
 
 def test_existing_routes_intact() -> None:
-    response = client.get("/dashboard")
-    assert response.status_code == 200
-    assert "My Agents" in response.text
+    response = client.get("/dashboard", follow_redirects=False)
+    assert response.status_code == 302
+    assert response.headers["location"] == "/dashboard/console"
     assert client.get("/dashboard/layers").status_code == 200
-    assert "Run Quick Demo" in Path("app/dashboard_web/app.js").read_text(
+
+
+def test_console_js_wiring_pins() -> None:
+    """Console screens pin the same wiring endpoints as classic did."""
+    command = Path("app/dashboard_web/console-views-command.js").read_text(
         encoding="utf-8"
     )
-
-
-def test_dashboard_js_wiring_pins() -> None:
-    source = Path("app/dashboard_web/app.js").read_text(encoding="utf-8")
     for needle in (
         "/api/threat-map",
-        "Run Quick Demo",
         "/dashboard/agent-risk",
-        "/dashboard/threat-lab/api/run",
-        "threat-map-quick-btn",
     ):
-        assert needle in source, needle
+        assert needle in command, needle
+    redteam = Path("app/dashboard_web/console-views-redteam.js").read_text(
+        encoding="utf-8"
+    )
+    assert "#/threat-lab" in redteam
+    assert "/dashboard/threat-lab" not in redteam
 
 
 def test_wiring_has_no_networking_imports() -> None:
