@@ -1,18 +1,24 @@
+# KryomShield production dependencies (Python 3.13).
+# Pinned ranges: unpinned resolution backtracked Streamlit to an
+# ancient release whose tornado<6 fails on Python 3.13 (see
+# docs/DOCKER_BUILD_RECOVERY_REPORT.md). Streamlit is legacy-only
+# (app/dashboard.py) and lives in requirements-streamlit.txt.
+# Provider SDKs are not imported by the app (providers use httpx);
+# they are kept pinned for test/tooling compatibility only.
 fastapi==0.135.2
 starlette==1.0.0
-uvicorn
-streamlit
-pydantic
-pytest
-httpx
-httpx2
-pandas
-plotly
-python-multipart
-openai
-anthropic
-google-generativeai
-pyyaml
-redis
-reportlab
-pypdf
+uvicorn>=0.34,<1
+pydantic>=2.10,<3
+pytest>=8,<10
+httpx>=0.28,<1
+pandas>=2.2,<4
+plotly>=5.24,<7
+python-multipart>=0.0.20,<1
+openai>=1.60,<3
+anthropic>=0.45,<1
+google-generativeai>=0.8,<1
+pyyaml>=6,<7
+redis>=5,<8
+reportlab>=4,<5
+cryptography>=44,<46
+pypdf>=5,<7
