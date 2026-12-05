@@ -49,15 +49,19 @@ the gaps first costs a fraction of that.
 
 ## Pricing (Upgrade Table)
 
-| Plan | Price | Playbooks | Systems | Scans | Fix SLA |
+| Plan | Price | Playbooks | Systems | Scans | Fix support |
 |---|---|---|---|---|---|
-| Startup Audit | **10L one-time** | 73 | 1 | 1 + 1 re-test | Best effort |
-| Growth Protection | **25L quarterly** | 200+ | 5 | Weekly | 7 days |
-| Enterprise Shield | **1Cr yearly** | 500+ | Unlimited | 24x7 | 24 hours |
+| Startup Audit | **10L one-time** | 73 | 1 | 1 + 1 re-test | Best effort, business hours |
+| Growth Protection | **25L quarterly** | 200+ | 5 | Weekly | Best effort, business hours (no SLA) |
+| Enterprise Shield | **1Cr yearly** | 500+ | Unlimited | Daily automated | Best effort, business hours (no SLA) |
 
-Growth adds: Board report + DPDP/RBI/SEBI/EU AI Act/NIST coverage.
-Enterprise adds: dedicated red team, legal cover docs, investor trust
-badge. Full tier detail: `agentshield/threat_lab/pricing_tiers.json`.
+Growth adds: Board report + DPDP/RBI/SEBI/EU AI Act/NIST coverage
+(mapping, not certification). Enterprise adds: scheduled simulated
+red-team review (best effort; no human red team), legal cover drafts
+for counsel review, and an investor trust packet. No round-the-clock
+coverage is offered. SLA v1 is a DRAFT that requires owner sign-off
+before any SLA applies. Full tier detail:
+`agentshield/threat_lab/pricing_tiers.json`.
 
 ## Why Us
 
@@ -74,4 +78,4 @@ badge. Full tier detail: `agentshield/threat_lab/pricing_tiers.json`.
 1. Sign the one-page consent form (names the twin + test window).
 2. Share twin access: twin config JSON + impact inputs + allowlist of
    in-scope tools (see `docs/audit_checklist.md`).
-3. We run Day 1 validation within 24 hours of receiving access.
+3. We run Day 1 validation within 1 business day of receiving access.
