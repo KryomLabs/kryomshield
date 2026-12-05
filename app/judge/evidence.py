@@ -100,6 +100,7 @@ def _record_from_row(row: sqlite3.Row) -> dict[str, Any]:
         if "parent_attack_id" in available
         else None,
         "created_at": row["created_at"],
+        "tenant_id": row["tenant_id"] if "tenant_id" in available else "",
     }
 
 
@@ -123,6 +124,8 @@ def save_evidence(
     mutation_used: str | None = None,
     parent_attack_id: str | None = None,
     db_path: str | Path | None = None,
+    tenant_id: str = "",
+    actor: str = "",
 ) -> dict[str, Any]:
     """Persist one attack evidence record and return it.
 
@@ -189,17 +192,28 @@ def save_evidence(
                 created_at,
             ),
         )
+        connection.execute(
+            "UPDATE evidence SET tenant_id = ? WHERE evidence_id = ?",
+            (tenant_id, evidence_id),
+        )
         row = connection.execute(
             "SELECT * FROM evidence WHERE evidence_id = ?", (evidence_id,)
         ).fetchone()
     assert row is not None  # just inserted
-    return _record_from_row(row)
+    record = _record_from_row(row)
+    record["tenant_id"] = tenant_id
+    record["actor"] = actor
+    return record
 
 
 def get_evidence(
-    evidence_id: str, db_path: str | Path | None = None
+    evidence_id: str,
+    db_path: str | Path | None = None,
+    tenant_id: str | None = None,
 ) -> dict[str, Any] | None:
-    """Return one evidence record by id, or None when unknown."""
+    """Return one evidence record by id, or None when unknown/hidden."""
+    from app import database
+
     resolved = _resolve_db_path(db_path)
     with _connect(resolved) as connection:
         row = connection.execute(
@@ -207,17 +221,29 @@ def get_evidence(
         ).fetchone()
     if row is None:
         return None
-    return _record_from_row(row)
+    record = _record_from_row(row)
+    if not database.tenant_visible(record.get("tenant_id", ""), tenant_id):
+        return None
+    return record
 
 
 def list_evidence_for_scan(
-    scan_id: str, db_path: str | Path | None = None
+    scan_id: str,
+    db_path: str | Path | None = None,
+    tenant_id: str | None = None,
 ) -> list[dict[str, Any]]:
-    """Return every evidence record for a scan in creation order."""
+    """Return evidence for a scan in creation order (tenant-filtered)."""
+    from app import database
+
     resolved = _resolve_db_path(db_path)
     with _connect(resolved) as connection:
         rows = connection.execute(
             "SELECT * FROM evidence WHERE scan_id = ? ORDER BY rowid",
             (scan_id,),
         ).fetchall()
-    return [_record_from_row(row) for row in rows]
+    records = [_record_from_row(row) for row in rows]
+    return [
+        record
+        for record in records
+        if database.tenant_visible(record.get("tenant_id", ""), tenant_id)
+    ]
