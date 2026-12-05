@@ -112,39 +112,25 @@ def test_api_title_branded():
     assert "Shield for Every AI Agent" in (app.description or "")
 
 
-# --- Command dashboard ---
+# --- Console (single frontend; classic deleted 2026-12-02) ---
 
 
-def test_dashboard_returns_branded_html():
-    response = client.get("/dashboard")
+def test_dashboard_redirects_to_branded_console():
+    response = client.get("/dashboard", follow_redirects=False)
 
-    assert response.status_code == 200
-    assert "text/html" in response.headers["content-type"]
-    for needle in (
-        "KRYOMSHIELD",
-        "Global Security Score",
-        "7-Layer Defense",
-        "Real-time Threat Map",
-        "Agent Risk",
-        "Provider Gateway Health",
-        "Live Incident Feed",
-        "Settings",
-    ):
-        assert needle in response.text
+    assert response.status_code == 302
+    assert response.headers["location"] == "/dashboard/console"
+    shell = client.get("/dashboard/console")
+    assert shell.status_code == 200
+    assert "text/html" in shell.headers["content-type"]
+    assert "KryomShield Console" in shell.text
 
 
-def test_dashboard_assets_served():
-    css = client.get("/dashboard/style.css")
-    js = client.get("/dashboard/app.js")
-
-    assert css.status_code == 200
-    assert "text/css" in css.headers["content-type"]
-    assert "#0A0F1E" in css.text
-    assert "#00FF9D" in css.text
-    assert js.status_code == 200
-    assert "javascript" in js.headers["content-type"]
-    assert "/gateway/logs?limit=5" in js.text
-    assert "setInterval" in js.text
+def test_retired_dashboard_assets_redirect():
+    for url in ("/dashboard/style.css", "/dashboard/app.js"):
+        response = client.get(url, follow_redirects=False)
+        assert response.status_code == 302, url
+        assert response.headers["location"] == "/dashboard/console", url
 
 
 def test_dashboard_layers_report_seven():
@@ -309,7 +295,7 @@ def test_save_invalid_provider_400():
     )
 
     assert response.status_code == 400
-    assert "Unknown provider" in response.json()["Detail"]
+    assert "Unknown provider" in response.json()["detail"]
 
 
 def test_save_invalid_model_400():
@@ -319,7 +305,7 @@ def test_save_invalid_model_400():
     )
 
     assert response.status_code == 400
-    assert "Unknown model" in response.json()["Detail"]
+    assert "Unknown model" in response.json()["detail"]
 
 
 def test_save_missing_key_400(monkeypatch):
@@ -330,7 +316,7 @@ def test_save_missing_key_400(monkeypatch):
     )
 
     assert response.status_code == 400
-    assert "API key missing" in response.json()["Detail"]
+    assert "API key missing" in response.json()["detail"]
 
 
 def test_selection_persisted_to_env_file(tmp_path):
