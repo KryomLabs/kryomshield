@@ -85,8 +85,9 @@ Report files delivered: `audit_report.json`, `audit_report.md`,
 - All 6 deliverables above, for the worst attacks at minimum and full
   tables for all 73.
 - Re-test proof: every FAIL re-run against the hardened twin.
-- Score 0–1000 with level (850+ Level 5 Certified, 700+ Level 4,
-  500+ Level 3, below 500 Not Certified).
+- Score 0–1000 with level (850+ Level 5 - Self-Assessed, 700+
+  Level 4, 500+ Level 3, below 500 Not Certified). Levels are
+  KryomShield self-assessment, not external certification.
 - Demo reference numbers (from the sample twin, replaced by your
   config at audit time): 4 agents (junior, senior, finance, logger),
   3 tools (search, refund_tool, logger_tool), impact defaults
