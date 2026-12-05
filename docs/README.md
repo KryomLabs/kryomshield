@@ -6,6 +6,9 @@ no fake client names.
 ## Start Here
 
 - [SECURITY.md](SECURITY.md) — threat model, auth, rate limits, redaction.
+- [VULNERABILITY_MANAGEMENT.md](VULNERABILITY_MANAGEMENT.md) — Patch
+  SLA (Critical 7d / High 14d / Medium 30d / Low 90d), CI dependency
+  scanning, Accepted Risk rules.
 - [kryomshield.md](kryomshield.md) — platform overview and endpoints.
 - [deployment.md](deployment.md) — run it locally or with Docker.
 - [connect.md](connect.md) — Connect App: link a client agent.
@@ -56,6 +59,42 @@ no fake client names.
 - Add dashboard screenshots: `docs/screenshots/dashboard.png`,
   `docs/screenshots/threat-map.png`, `docs/screenshots/enterprise-panel.png`.
 - Record the 5-minute demo video referenced by the sales flow.
+
+## Phase 4 + Recovery (New)
+
+- [PHASE_4_IMPLEMENTATION_REPORT.md](PHASE_4_IMPLEMENTATION_REPORT.md) —
+  Phase 4 milestone status and verification blockers.
+- [PHASE_4_ARCHITECTURE.md](PHASE_4_ARCHITECTURE.md) — enterprise
+  foundation architecture and extension points.
+- [PHASE_4_SECURITY_REVIEW.md](PHASE_4_SECURITY_REVIEW.md) — implemented
+  controls and remaining risks.
+- [PHASE_4_DEPLOYMENT_GUIDE.md](PHASE_4_DEPLOYMENT_GUIDE.md) — local and
+  production deployment requirements.
+- [PHASE_4_DATABASE_MIGRATIONS.md](PHASE_4_DATABASE_MIGRATIONS.md) —
+  versioned migrations, PostgreSQL notes, backup/restore.
+- [PHASE_4_TEST_REPORT.md](PHASE_4_TEST_REPORT.md) — test status and
+  verification sequence.
+- [PHASE_4_KNOWN_LIMITATIONS.md](PHASE_4_KNOWN_LIMITATIONS.md) — honest
+  limitation list.
+- [PHASE_5_READINESS.md](PHASE_5_READINESS.md) — Phase 5 entry criteria.
+- [DOCKER_BUILD_RECOVERY_REPORT.md](DOCKER_BUILD_RECOVERY_REPORT.md) —
+  Python 3.13 dependency root cause and fix.
+- [FINAL_TEST_RECOVERY_REPORT.md](FINAL_TEST_RECOVERY_REPORT.md) — final
+  3-failure recovery record.
+- [PHASE_4_P0_SECURITY_CLOSURE_REPORT.md](PHASE_4_P0_SECURITY_CLOSURE_REPORT.md) —
+  P0 blocker closure: crypto, tenancy, RBAC, deployment defaults.
+- [SECURE_KEY_MANAGEMENT.md](SECURE_KEY_MANAGEMENT.md) — AEAD agent-key
+  design, rotation, legacy migration.
+- [TENANT_DATA_MIGRATION.md](TENANT_DATA_MIGRATION.md) — unassigned-legacy
+  ownership strategy and audited assignment.
+- [LEGACY_API_AUTHORIZATION_MATRIX.md](LEGACY_API_AUTHORIZATION_MATRIX.md) —
+  production permission mapping for legacy routes.
+- [ORGANIZATION_ARCHITECTURE.md](ORGANIZATION_ARCHITECTURE.md), [COMPANY_ONBOARDING.md](COMPANY_ONBOARDING.md), [SUBSCRIPTION_PLANS.md](SUBSCRIPTION_PLANS.md), [PLAN_ENTITLEMENTS.md](PLAN_ENTITLEMENTS.md), [INTEGRATION_CENTER.md](INTEGRATION_CENTER.md), [ORGANIZATION_SECURITY.md](ORGANIZATION_SECURITY.md), [ORGANIZATION_TEST_REPORT.md](ORGANIZATION_TEST_REPORT.md) — Organization Cloud foundation.
+- [PHASE_7_ARCHITECTURE.md](PHASE_7_ARCHITECTURE.md), [PHASE_7_IMPLEMENTATION_REPORT.md](PHASE_7_IMPLEMENTATION_REPORT.md), [ENTERPRISE_DESIGN_SYSTEM.md](ENTERPRISE_DESIGN_SYSTEM.md), [DASHBOARD_SCREEN_MAP.md](DASHBOARD_SCREEN_MAP.md), [FRONTEND_API_MAPPING.md](FRONTEND_API_MAPPING.md), [ENTERPRISE_ONBOARDING.md](ENTERPRISE_ONBOARDING.md), [BILLING_ARCHITECTURE.md](BILLING_ARCHITECTURE.md), [ENTERPRISE_ADMINISTRATION.md](ENTERPRISE_ADMINISTRATION.md), [ACCESSIBILITY_AND_RESPONSIVE_QA.md](ACCESSIBILITY_AND_RESPONSIVE_QA.md), [PHASE_7_TEST_REPORT.md](PHASE_7_TEST_REPORT.md) — Phase 7 Enterprise Platform.
+- [PHASE_6_ARCHITECTURE.md](PHASE_6_ARCHITECTURE.md), [PHASE_6_IMPLEMENTATION_REPORT.md](PHASE_6_IMPLEMENTATION_REPORT.md), [DEFENSE_EVENT_MODEL.md](DEFENSE_EVENT_MODEL.md), [CONNECTOR_SECURITY.md](CONNECTOR_SECURITY.md), [CONTINUOUS_MONITORING.md](CONTINUOUS_MONITORING.md), [THREAT_CORRELATION.md](THREAT_CORRELATION.md), [RUNTIME_AI_GATEWAY.md](RUNTIME_AI_GATEWAY.md), [AUTONOMOUS_POLICY_ENGINE.md](AUTONOMOUS_POLICY_ENGINE.md), [INCIDENT_RESPONSE.md](INCIDENT_RESPONSE.md), [CONTROLLED_REMEDIATION.md](CONTROLLED_REMEDIATION.md), [APPROVAL_AND_ROLLBACK.md](APPROVAL_AND_ROLLBACK.md), [SIEM_SOAR_INTEGRATIONS.md](SIEM_SOAR_INTEGRATIONS.md), [PHASE_6_API_REFERENCE.md](PHASE_6_API_REFERENCE.md), [PHASE_6_TEST_REPORT.md](PHASE_6_TEST_REPORT.md) — Phase 6 Autonomous Defense.
+- [PHASE_5_ARCHITECTURE.md](PHASE_5_ARCHITECTURE.md), [PHASE_5_IMPLEMENTATION_REPORT.md](PHASE_5_IMPLEMENTATION_REPORT.md), [DIGITAL_TWIN_DATA_MODEL.md](DIGITAL_TWIN_DATA_MODEL.md), [AI_AGENT_DISCOVERY.md](AI_AGENT_DISCOVERY.md), [FRAMEWORK_ADAPTERS.md](FRAMEWORK_ADAPTERS.md), [MCP_RAG_SECURITY_MODEL.md](MCP_RAG_SECURITY_MODEL.md), [ATTACK_PATH_INTELLIGENCE.md](ATTACK_PATH_INTELLIGENCE.md), [BLAST_RADIUS_MODEL.md](BLAST_RADIUS_MODEL.md), [SAFE_RED_TEAM_SIMULATION.md](SAFE_RED_TEAM_SIMULATION.md), [PHASE_5_API_REFERENCE.md](PHASE_5_API_REFERENCE.md), [PHASE_5_TEST_REPORT.md](PHASE_5_TEST_REPORT.md) — Phase 5 Digital Twin.
+- [PRODUCTION_DEPLOYMENT_SECURITY.md](PRODUCTION_DEPLOYMENT_SECURITY.md) —
+  fail-closed production profile and secret handling.
 
 ## Runtime + Evidence (New)
 
