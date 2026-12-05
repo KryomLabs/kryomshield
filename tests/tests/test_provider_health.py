@@ -15,8 +15,7 @@ from app.providers.registry import list_providers
 from app.schemas import AttackResult, ScanRun
 
 client = TestClient(app)
-APP_JS = Path("app/dashboard_web/app.js").read_text(encoding="utf-8")
-STYLE_CSS = Path("app/dashboard_web/style.css").read_text(encoding="utf-8")
+WEB = Path("app/dashboard_web")
 
 
 @pytest.fixture(autouse=True)
@@ -120,15 +119,13 @@ def test_provider_health_route_guarded() -> None:
     raise AssertionError("/api/provider-health route missing")
 
 
-def test_dashboard_renders_measured_health() -> None:
-    assert "/api/provider-health" in APP_JS
-    assert "health-" in APP_JS
-    assert '" healthy"' in APP_JS or "/\" healthy" in APP_JS or "healthy" in APP_JS
-    assert "99.99%" not in APP_JS
-    assert "98.00%" not in APP_JS
-    for needle in (
-        ".badge.health-healthy",
-        ".badge.health-down",
-        ".badge.health-idle",
-    ):
-        assert needle in STYLE_CSS, needle
+def test_console_renders_measured_health() -> None:
+    """Console shows measured health; no invented uptime percent."""
+    command = (WEB / "console-views-command.js").read_text(encoding="utf-8")
+    defense = (WEB / "console-views-defense.js").read_text(encoding="utf-8")
+    assert "/api/provider-health" in command
+    assert "Provider Uptime Detail" in command
+    assert "Provider Gateway Health" in defense
+    for invented in ("99.99%", "98.00%"):
+        assert invented not in command, invented
+        assert invented not in defense, invented
