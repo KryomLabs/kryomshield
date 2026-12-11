@@ -3,11 +3,11 @@
 **Full Red Team Operation for AI Agents — Attacker, Auditor, Fixer.**
 
 [![CI](https://github.com/KryomLabs/kryomshield/actions/workflows/ci.yml/badge.svg)](https://github.com/KryomLabs/kryomshield/actions)
-<<<<<<< HEAD
+HEAD
 ![Tests](https://img.shields.io/badge/tests-1713%20collected-blue)
 =======
 ![Tests](https://img.shields.io/badge/tests-1276%20passed-brightgreen)
->>>>>>> origin/main
+origin/main
 ![Playbooks](https://img.shields.io/badge/playbooks-500%2B-blue)
 ![Commits](https://img.shields.io/badge/commits-172-orange)
 ![Python](https://img.shields.io/badge/python-3.13-blue)
